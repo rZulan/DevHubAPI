@@ -14,7 +14,6 @@ internal static partial class ConnectionDocumentActions
         "calendar" => new() { ["timeZone"] = "UTC", ["events"] = new JsonArray() },
         "notes" => new() { ["notes"] = new JsonArray() },
         "wiki" => new() { ["pages"] = new JsonArray(), ["homePageId"] = null },
-        "ui-editor" => new() { ["layers"] = new JsonArray() },
         "uml" => new() { ["version"] = 1, ["diagrams"] = new JsonArray() },
         "sdlc" => new() { ["model"] = "waterfall", ["currentPhase"] = 0, ["completed"] = false, ["notes"] = new JsonObject() },
         _ => throw new ArgumentException("Choose a supported project tool.")
@@ -26,7 +25,6 @@ internal static partial class ConnectionDocumentActions
         "calendar" => Calendar(document, action),
         "notes" => Notes(document, action, now),
         "wiki" => Wiki(document, action, actorId, now),
-        "ui-editor" => Design(document, action),
         "uml" => Uml(document, action, now),
         "sdlc" => new(SdlcConnections.Apply(document, action)),
         _ => throw new ArgumentException("Choose a supported project tool.")
@@ -366,134 +364,6 @@ internal static partial class ConnectionDocumentActions
 
     [GeneratedRegex("[^a-z0-9]+", RegexOptions.CultureInvariant)]
     private static partial Regex WikiSlug();
-
-    private static Mutation Design(JsonObject document, ConnectionAction action)
-    {
-        var layers = List(document, "layers");
-        if (action.Kind is "create-screen" or "create-layer")
-        {
-            var kind = action.Kind == "create-screen" ? "frame" : Arg(action, "kind");
-            var id = NewId();
-            var parent = action.Target.Kind == "ui-screen" ? Find(layers, action.Target.Id) : null;
-            if (parent is not null && Flag(parent, "locked")) throw new ArgumentException("The destination screen is locked.");
-            var x = parent?["x"]?.GetValue<double>() + 24 ?? (layers.Count % 5) * 460;
-            var y = parent?["y"]?.GetValue<double>() + 24 ?? (layers.Count / 5) * 900;
-            var layer = new JsonObject { ["id"] = id, ["kind"] = kind, ["name"] = Arg(action, "name"), ["x"] = x, ["y"] = y,
-                ["width"] = kind == "frame" ? 390 : kind == "text" ? 240 : 180, ["height"] = kind == "frame" ? 844 : kind is "text" or "button" ? 48 : 120,
-                ["fill"] = kind == "frame" ? "#ffffff" : kind == "button" ? "#7561df" : "#ddd6fe", ["stroke"] = "#dce0e8", ["strokeWidth"] = 0,
-                ["radius"] = kind == "button" ? 10 : kind == "rectangle" ? 8 : 0, ["opacity"] = 1,
-                ["text"] = Optional(action, "text") ?? "", ["fontSize"] = kind == "text" ? 24 : 14, ["fontFamily"] = "Geist Variable",
-                ["textColor"] = kind == "button" ? "#ffffff" : "#202332", ["hidden"] = false, ["locked"] = false };
-            if (parent is not null) layer["parentId"] = action.Target.Id;
-            layers.Add(layer);
-            if (kind == "frame" && document["startFrameId"] is null) document["startFrameId"] = id;
-            return new(true, new(kind == "frame" ? "ui-screen" : "ui-layer", id));
-        }
-        var target = Find(layers, action.Target.Id);
-        var frameId = Text(target, "parentId");
-        if (frameId is not null && Flag(Find(layers, frameId), "locked")) throw new ArgumentException("The parent screen is locked.");
-        if (Flag(target, "locked") && action.Kind is not ("show" or "hide" or "unlock" or "lock")) throw new ArgumentException("The selected design item is locked.");
-        if (action.Kind is "duplicate-screen" or "duplicate-layer") return DuplicateDesign(layers, target, action.Target);
-        if (action.Kind == "delete")
-        {
-            var removed = layers.OfType<JsonObject>().Where(layer => Text(layer, "parentId") == action.Target.Id)
-                .Select(layer => Text(layer, "id")).Append(action.Target.Id).ToHashSet();
-            RemoveWhere(layers, layer => removed.Contains(Text(layer, "id")));
-            foreach (var layer in layers.OfType<JsonObject>().Where(layer => layer["interaction"] is JsonObject interaction && removed.Contains(Text(interaction, "targetId"))))
-                layer.Remove("interaction");
-            if (removed.Contains(Text(document, "startFrameId"))) document.Remove("startFrameId");
-            return new(true);
-        }
-        return action.Kind switch
-        {
-            "rename" => new(Set(target, "name", Arg(action, "name"))), "set-text" => new(Set(target, "text", Optional(action, "text") ?? "")),
-            "set-start" => new(Set(document, "startFrameId", action.Target.Id)), "hide" => new(Set(target, "hidden", true)),
-            "show" => new(Set(target, "hidden", false)), "lock" => new(Set(target, "locked", true)), "unlock" => new(Set(target, "locked", false)),
-            "set-layout" => new(SetDesignLayout(layers, target, action)),
-            "set-style" => new(SetOptionalDesignColors(target, action)),
-            "move-layer" => new(MoveDesignLayer(layers, target, BlankToNull(Optional(action, "parentId")))),
-            "configure-interaction" => new(Set(target, "interaction", NewDesignInteraction(action))),
-            "clear-interaction" => new(target.Remove("interaction")),
-            _ => throw new ArgumentException("Choose a design action.")
-        };
-    }
-
-    private static Mutation DuplicateDesign(JsonArray layers, JsonObject target, ConnectionNodeRef reference)
-    {
-        var group = layers.OfType<JsonObject>().Where(layer => Text(layer, "parentId") == reference.Id).Prepend(target).ToArray();
-        var ids = group.ToDictionary(layer => Text(layer, "id")!, _ => NewId());
-        foreach (var source in group)
-        {
-            var copy = source.DeepClone().AsObject();
-            copy["id"] = ids[Text(source, "id")!];
-            var name = Text(source, "name")!;
-            copy["name"] = $"{name[..Math.Min(144, name.Length)]} copy";
-            copy["x"] = Math.Min(1_000_000, source["x"]!.GetValue<double>() + 32);
-            copy["y"] = Math.Min(1_000_000, source["y"]!.GetValue<double>() + 32);
-            copy["locked"] = false;
-            if (Text(source, "parentId") is { } previousParent && ids.TryGetValue(previousParent, out var parent)) copy["parentId"] = parent;
-            if (copy["interaction"] is JsonObject interaction && Text(interaction, "targetId") is { } previousTarget && ids.TryGetValue(previousTarget, out var targetId)) interaction["targetId"] = targetId;
-            layers.Add(copy);
-        }
-        return new(true, new(reference.Kind, ids[reference.Id!]));
-    }
-
-    private static bool SetOptionalDesignColors(JsonObject item, ConnectionAction action)
-    {
-        var changed = false;
-        foreach (var field in new[] { "fill", "stroke", "textColor" })
-            if (BlankToNull(Optional(action, field)) is { } value) changed |= Set(item, field, value);
-        return changed;
-    }
-
-    private static bool SetDesignLayout(JsonArray layers, JsonObject screen, ConnectionAction action)
-    {
-        var layout = Arg(action, "layout");
-        var changed = Set(screen, "layout", layout);
-        foreach (var field in new[] { "gap", "padding" })
-            if (BlankToNull(Optional(action, field)) is { } text)
-            {
-                if (!int.TryParse(text, out var value) || value is < 0 or > 500) throw new ArgumentException("Gap and padding must be 0–500 pixels.");
-                changed |= Set(screen, field, value);
-            }
-        if (changed) LayoutDesignChildren(layers, screen);
-        return changed;
-    }
-
-    private static void LayoutDesignChildren(JsonArray layers, JsonObject screen)
-    {
-        if (Text(screen, "layout") is not ("vertical" or "horizontal")) return;
-        var vertical = Text(screen, "layout") == "vertical";
-        var padding = screen["padding"] is JsonValue paddingValue ? Number(paddingValue) : 24;
-        var gap = screen["gap"] is JsonValue gapValue ? Number(gapValue) : 16;
-        var cursor = padding;
-        foreach (var layer in layers.OfType<JsonObject>().Where(layer => Text(layer, "parentId") == Text(screen, "id") && !Flag(layer, "hidden")))
-        {
-            layer["x"] = Number(screen["x"]) + (vertical ? padding : cursor);
-            layer["y"] = Number(screen["y"]) + (vertical ? cursor : padding);
-            cursor += Number(layer[vertical ? "height" : "width"]) + gap;
-        }
-    }
-
-    private static double Number(JsonNode? value) => value is JsonValue number && number.TryGetValue<double>(out var decimalValue) ? decimalValue : value!.GetValue<int>();
-
-    private static bool MoveDesignLayer(JsonArray layers, JsonObject item, string? parentId)
-    {
-        if (parentId is null) return item.Remove("parentId");
-        var frame = Find(layers, parentId);
-        if (Text(frame, "kind") != "frame" || Flag(frame, "locked")) throw new ArgumentException("Choose an unlocked screen.");
-        var changed = Set(item, "parentId", parentId);
-        if (changed) LayoutDesignChildren(layers, frame);
-        return changed;
-    }
-
-    private static JsonObject NewDesignInteraction(ConnectionAction action)
-    {
-        var kind = Arg(action, "interaction");
-        var interaction = new JsonObject { ["action"] = kind, ["transition"] = BlankToNull(Optional(action, "transition")) ?? "instant" };
-        if (kind is "navigate" or "overlay") interaction["targetId"] = Arg(action, "targetId");
-        return interaction;
-    }
 
     private static Mutation Uml(JsonObject document, ConnectionAction action, DateTimeOffset now)
     {

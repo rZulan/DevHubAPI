@@ -10,6 +10,9 @@ internal static class ConnectionAdapterChecks
     {
         var adapters = services.GetRequiredService<IConnectionTools>();
         var documents = services.GetRequiredService<IProjectToolsService>();
+        Check(adapters.Catalog.All(entry => entry.Tool != "ui-editor") &&
+            (await adapters.FindNodes(scope, null, ct)).All(node => node.Reference.Kind is not ("ui-editor" or "ui-screen" or "ui-layer")),
+            "The removed editor is unavailable in Connections");
 
         async Task<ConnectionNodeRef> Create(ConnectionNodeRef target, string kind, params (string Key, string Value)[] arguments) =>
             (await Apply(target, kind, arguments)).CreatedNode ?? throw new InvalidOperationException($"{kind} returned no node ID.");
@@ -34,17 +37,6 @@ internal static class ConnectionAdapterChecks
         var promoted = await Load("wiki");
         Check(promoted.GetProperty("homePageId").GetString() == child.Id && promoted.GetProperty("pages")[0].GetProperty("parentId").ValueKind == JsonValueKind.Null,
             "Wiki deletion promotes children and selects home");
-
-        var screen = await Create(new("ui-editor"), "create-screen", ("name", "Onboarding"));
-        var button = await Create(screen, "create-layer", ("name", "Continue"), ("kind", "button"));
-        await Apply(button, "configure-interaction", ("interaction", "navigate"), ("targetId", screen.Id!));
-        var duplicate = await Create(screen, "duplicate-screen");
-        await Apply(screen, "delete");
-        var design = await Load("ui-editor");
-        Check(!design.TryGetProperty("startFrameId", out _) && design.GetProperty("layers").GetArrayLength() == 2, "Deleting the start screen cleans its original children");
-        var copiedButton = design.GetProperty("layers").EnumerateArray().Single(layer => layer.GetProperty("kind").GetString() == "button");
-        Check(copiedButton.GetProperty("parentId").GetString() == duplicate.Id && copiedButton.GetProperty("interaction").GetProperty("targetId").GetString() == duplicate.Id,
-            "Screen duplication remaps child and prototype references");
 
         var diagram = await Create(new("uml"), "create-diagram", ("name", "Project structure"), ("type", "class"));
         var user = await Create(diagram, "add-element", ("symbol", "class"), ("text", "User"));

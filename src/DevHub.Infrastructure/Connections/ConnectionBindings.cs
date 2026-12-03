@@ -10,8 +10,7 @@ internal static class ConnectionBindings
         ["create-board"] = "todo-board", ["create-task"] = "todo-task", ["create-column"] = "todo-column",
         ["create-table"] = "erd-table", ["add-column"] = "erd-column",
         ["add-relationship"] = "erd-relationship", ["create-entry"] = "calendar-entry", ["create-category"] = "bug-category",
-        ["create-note"] = "sticky-note", ["create-page"] = "wiki-page", ["create-subpage"] = "wiki-page", ["create-screen"] = "ui-screen",
-        ["create-layer"] = "ui-layer", ["duplicate-screen"] = "ui-screen", ["duplicate-layer"] = "ui-layer",
+        ["create-note"] = "sticky-note", ["create-page"] = "wiki-page", ["create-subpage"] = "wiki-page",
         ["create-diagram"] = "uml-diagram", ["duplicate-diagram"] = "uml-diagram", ["add-element"] = "uml-element",
         ["add-uml-relationship"] = "uml-relationship"
     };

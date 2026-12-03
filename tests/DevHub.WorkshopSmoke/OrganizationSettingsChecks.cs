@@ -17,7 +17,7 @@ internal static class OrganizationSettingsChecks
         var organization = Organization.Create("Settings test", "Test", owner, now);
         organization.AddMember(manager, now); organization.AddMember(member, now);
         var managerRole = organization.AddRole("Manager", "#abcdef", [OrganizationPermissions.ManageRoles, OrganizationPermissions.CreateInvites], now);
-        var targetRole = organization.AddRole("Designer", "#aabbcc", [OrganizationPermissions.EditUiDesigns], now);
+        var targetRole = organization.AddRole("Designer", "#aabbcc", [OrganizationPermissions.EditErd], now);
         organization.AssignRole(manager, managerRole.Id, now);
         foreach (var permission in OrganizationPermissions.All.Where(p => p.StartsWith("Edit ") || p is OrganizationPermissions.ManageNotes or OrganizationPermissions.ManageRoadmap or OrganizationPermissions.ManageDashboard))
         {
@@ -33,7 +33,7 @@ internal static class OrganizationSettingsChecks
         var positions = (managerRole.Position,targetRole.Position);
         Check(!organization.MoveRole(manager,targetRole.Id,-1,now),"cannot reorder past own or higher role");
         Check(organization.MoveRole(owner,targetRole.Id,-1,now) && managerRole.Position == positions.Item2 && targetRole.Position == positions.Item1,"role order swap preserves both positions");
-        Check(targetRole.HasPermission(OrganizationPermissions.EditUiDesigns) && !targetRole.HasPermission(OrganizationPermissions.ManageNotes),"reordering preserves grants");
+        Check(targetRole.HasPermission(OrganizationPermissions.EditErd) && !targetRole.HasPermission(OrganizationPermissions.ManageNotes),"reordering preserves grants");
         var invites = new List<OrganizationInvite> {OrganizationInvite.Create(organization.Id,owner,"owner-hash",now.AddDays(7),now), OrganizationInvite.Create(organization.Id,manager,"manager-hash",now.AddDays(7),now)};
         var saves = 0;
         var repository = Stub.Create<IOrganizationRepository>((method,args) => method.Name switch

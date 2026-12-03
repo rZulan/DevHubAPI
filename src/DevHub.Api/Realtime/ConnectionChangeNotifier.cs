@@ -16,7 +16,6 @@ internal sealed class ConnectionChangeNotifier(IProjectToolsService documents, W
             "bug-reports" or "bug-report" or "bug-category" => "bug-reports",
             "erd" or "erd-table" or "erd-column" or "erd-relationship" => "erd",
             "calendar" or "calendar-entry" => "calendar",
-            "ui-editor" or "ui-screen" or "ui-layer" => "ui-editor",
             "sdlc" or "sdlc-model" or "sdlc-cycle" or "sdlc-phase" or "sdlc-release" => "sdlc",
             "uml" or "uml-diagram" or "uml-element" or "uml-relationship" => "uml",
             "wiki" or "wiki-page" => "wiki",

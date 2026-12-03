@@ -12,7 +12,7 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
 {
     private static readonly Error Missing = new("Tools.NotFound", "The project tool was not found.", ErrorType.NotFound);
     private static readonly Error Conflict = new("Tools.Conflict", "Another session saved changes. Reload before editing again.", ErrorType.Conflict);
-    private static bool Known(string tool) => tool is "erd" or "ui-editor" or "sdlc" or "notes" or "wiki" or "calendar" or "uml";
+    private static bool Known(string tool) => tool is "erd" or "sdlc" or "notes" or "wiki" or "calendar" or "uml";
     public async Task<Result<ToolDocumentResponse>> Get(Guid organizationId, Guid projectId, Guid userId, string tool, CancellationToken ct)
     {
         if (!Known(tool) || !await ideas.CanView(organizationId, projectId, userId, ct)) return Result<ToolDocumentResponse>.Failure(Missing);
@@ -27,7 +27,6 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
         var permission = tool switch
         {
             "erd" => OrganizationPermissions.EditErd,
-            "ui-editor" => OrganizationPermissions.EditUiDesigns,
             "uml" => OrganizationPermissions.EditUmlDiagrams,
             "notes" => OrganizationPermissions.ManageNotes,
             "wiki" => OrganizationPermissions.ManageWiki,
@@ -62,25 +61,19 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
                 if (diagram.GetProperty("items").GetArrayLength() > Math.Max(old.GetValueOrDefault(diagram.GetProperty("id").GetString()!), limits.CanvasMaximumObjects))
                     return Result<ToolDocumentResponse>.Failure(new("Workshop.CanvasCapacity", $"Each UML canvas supports {limits.CanvasMaximumObjects:N0} elements.", ErrorType.Validation));
         }
-        if (tool is "ui-editor" or "notes")
+        if (tool == "notes")
         {
             var previous = await documents.Get(organizationId, projectId, tool, ct);
             if ((previous?.Revision ?? 0) != request.Revision)
-                return Result<ToolDocumentResponse>.Failure(new("Tools.Conflict", "Another session saved changes. Reload before editing again.", ErrorType.Conflict));
-            var property = tool == "ui-editor" ? "layers" : "notes";
-            var items = request.Document.GetProperty(property);
-            var oldItems = previous?.ContentJson is not { } previousJson ? JsonSerializer.Deserialize<JsonElement>("[]") : JsonSerializer.Deserialize<JsonElement>(previousJson).GetProperty(property);
-            if (tool == "ui-editor" && items.GetArrayLength() > Math.Max(limits.CanvasMaximumObjects, oldItems.GetArrayLength()))
-                return Result<ToolDocumentResponse>.Failure(new("Workshop.CanvasCapacity", $"This design supports {limits.CanvasMaximumObjects:N0} objects. Existing larger designs can be edited or reduced.", ErrorType.Validation));
-            if (tool == "notes")
-            {
-                var oldIds = oldItems.EnumerateArray().Select(item => item.GetProperty("id").GetString()).ToHashSet();
-                var created = items.EnumerateArray().Count(item => !oldIds.Contains(item.GetProperty("id").GetString()));
-                if (created > limits.CreatesPerMinute)
-                    return Result<ToolDocumentResponse>.Failure(new("Workshop.BatchCapacity", $"Add at most {limits.CreatesPerMinute} new notes in one save. Your draft remains available to export.", ErrorType.Validation));
-                if (created > 0 && await usage.Reserve([new($"create-user:{userId:N}", limits.CreatesPerMinute, created, TimeSpan.FromMinutes(1))], ct) is { } quotaError)
-                    return Result<ToolDocumentResponse>.Failure(quotaError);
-            }
+                return Result<ToolDocumentResponse>.Failure(Conflict);
+            var items = request.Document.GetProperty("notes");
+            var oldItems = previous?.ContentJson is not { } previousJson ? JsonSerializer.Deserialize<JsonElement>("[]") : JsonSerializer.Deserialize<JsonElement>(previousJson).GetProperty("notes");
+            var oldIds = oldItems.EnumerateArray().Select(item => item.GetProperty("id").GetString()).ToHashSet();
+            var created = items.EnumerateArray().Count(item => !oldIds.Contains(item.GetProperty("id").GetString()));
+            if (created > limits.CreatesPerMinute)
+                return Result<ToolDocumentResponse>.Failure(new("Workshop.BatchCapacity", $"Add at most {limits.CreatesPerMinute} new notes in one save. Your draft remains available to export.", ErrorType.Validation));
+            if (created > 0 && await usage.Reserve([new($"create-user:{userId:N}", limits.CreatesPerMinute, created, TimeSpan.FromMinutes(1))], ct) is { } quotaError)
+                return Result<ToolDocumentResponse>.Failure(quotaError);
         }
         var saved = await documents.Save(organizationId, projectId, userId, tool, request.Revision, request.Document.GetRawText(), ct);
         return !saved
@@ -100,10 +93,8 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
             return Result<ToolDocumentResponse>.Failure(new("Tools.Invalid", "Choose a supported SDLC model and a valid revision.", ErrorType.Validation));
         var prior = await documents.Get(organizationId, projectId, "sdlc", ct);
         if ((prior?.Revision ?? 0) != request.Revision) return Result<ToolDocumentResponse>.Failure(Conflict);
-        if (await usage.Reserve([new($"create-user:{userId:N}", limits.CreatesPerMinute, 1, TimeSpan.FromMinutes(1))], ct) is { } quotaError)
-            return Result<ToolDocumentResponse>.Failure(quotaError);
 
-        var document = JsonSerializer.SerializeToElement(new
+        var roadmap = JsonSerializer.SerializeToNode(new
         {
             model = request.Model,
             currentPhase = 0,
@@ -112,7 +103,16 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
             creatorId = userId,
             roadmapId = Guid.NewGuid(),
             connectToTodo = request.ConnectToTodo
-        });
+        })!.AsObject();
+        if (request.Deliverables is { } deliverables)
+            roadmap["work"] = JsonSerializer.SerializeToNode(deliverables.ToDictionary(phase => phase.Key,
+                phase => new { deliverables = phase.Value?.Select(title => title?.Trim()).ToArray() }));
+        var document = JsonSerializer.SerializeToElement(roadmap);
+        if (!ToolDocumentValidation.Valid("sdlc", document))
+            return Result<ToolDocumentResponse>.Failure(new("Tools.Invalid", "Provide up to 50 unique deliverables per phase, each with a title of 1 to 500 characters.", ErrorType.Validation));
+
+        if (await usage.Reserve([new($"create-user:{userId:N}", limits.CreatesPerMinute, 1, TimeSpan.FromMinutes(1))], ct) is { } quotaError)
+            return Result<ToolDocumentResponse>.Failure(quotaError);
         return await documents.Save(organizationId, projectId, userId, "sdlc", request.Revision, document.GetRawText(), ct)
             ? Result<ToolDocumentResponse>.Success(new(request.Revision + 1, document))
             : Result<ToolDocumentResponse>.Failure(Conflict);

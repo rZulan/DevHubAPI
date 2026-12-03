@@ -321,7 +321,8 @@ internal sealed class ProjectConnections(ApplicationDbContext db, ConnectionAuth
         var rules = connection.Rules.Where(version => version.ActiveThrough is null).ToArray();
         return new(connection.Id, connection.Title, connection.Revision, connection.OwnerUserId,
             connection.Nodes.Select(node => nodes.GetValueOrDefault(node.Reference) ?? node with { Unavailable = true }).ToArray(),
-            rules.Select(version => version.Rule).ToArray(), connection.UpdatedAtUtc,
+            rules.Select(version => ConnectionCatalog.SupportsNodes(version.Rule) ? version.Rule : version.Rule with { Enabled = false }).ToArray(),
+            connection.UpdatedAtUtc,
             rules.Where(version => version.Rule.RunOnce && version.TriggeredRunId is not null).Select(version => version.Rule.Id).ToArray());
     }
 

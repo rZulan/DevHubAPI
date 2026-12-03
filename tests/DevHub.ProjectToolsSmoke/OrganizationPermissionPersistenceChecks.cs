@@ -52,7 +52,6 @@ internal static class OrganizationPermissionPersistenceChecks
         {
             ["calendar"] = OrganizationPermissions.ManageTasks,
             ["erd"] = OrganizationPermissions.EditErd,
-            ["ui-editor"] = OrganizationPermissions.EditUiDesigns,
             ["uml"] = OrganizationPermissions.EditUmlDiagrams,
             ["notes"] = OrganizationPermissions.ManageNotes,
             ["wiki"] = OrganizationPermissions.ManageWiki,

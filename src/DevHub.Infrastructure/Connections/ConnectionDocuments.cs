@@ -12,7 +12,7 @@ internal static class ConnectionDocuments
     internal static readonly IReadOnlyDictionary<string, string> Tools = new Dictionary<string, string>
     {
         ["todo"] = "TODOs", ["erd"] = "ERD", ["calendar"] = "Calendar", ["bug-reports"] = "Bug Reports",
-        ["ui-editor"] = "UI/UX Editor", ["sdlc"] = "SDLC Roadmap", ["uml"] = "UML", ["wiki"] = "Project Wiki", ["notes"] = "Notes"
+        ["sdlc"] = "SDLC Roadmap", ["uml"] = "UML", ["wiki"] = "Project Wiki", ["notes"] = "Notes"
     };
 
     internal static string? Text(JsonElement item, string key) => item.ValueKind == JsonValueKind.Object &&
@@ -93,21 +93,6 @@ internal static class ConnectionDocuments
                         ["title", "body", "parentId", "message"]);
                 }
                 break;
-            case "ui-editor":
-                var layers = Items(document, "layers").ToArray();
-                var layerNames = layers.ToDictionary(layer => Text(layer, "id")!, layer => Text(layer, "name")!);
-                foreach (var layer in layers)
-                {
-                    var label = Text(layer, "name")!;
-                    var frame = Text(layer, "parentId");
-                    var kind = Text(layer, "kind") == "frame" ? "ui-screen" : "ui-layer";
-                    var nodePath = frame is not null && layerNames.TryGetValue(frame, out var name) ? $"{path} › {name} › {label}" : $"{path} › {label}";
-                    yield return Snapshot(kind, label, nodePath, layer, null,
-                        frame is null ? [root] : [new("ui-screen", frame), root],
-                        ["name", "kind", "hidden", "locked", "parentId"],
-                        ["name", "text", "image", "control", "hidden", "locked", "parentId", "interaction", "fill", "stroke", "width", "height", "layout", "gap", "padding", "opacity", "fontSize"]);
-                }
-                break;
             case "uml":
                 foreach (var diagram in Items(document, "diagrams"))
                 {
@@ -156,7 +141,7 @@ internal static class ConnectionDocuments
     private static string Prefix(string kind) => kind switch
     {
         "erd-table" => "table", "erd-column" => "column", "erd-relationship" => "relationship", "calendar-entry" => "entry",
-        "sticky-note" => "note", "wiki-page" => "page", "ui-screen" => "screen", "ui-layer" => "layer", "uml-diagram" => "diagram",
+        "sticky-note" => "note", "wiki-page" => "page", "uml-diagram" => "diagram",
         "uml-element" => "element", "uml-relationship" => "relationship", "sdlc-model" => "model", "sdlc-phase" => "phase",
         "sdlc-cycle" => "cycle", "sdlc-release" => "release", _ => kind
     };
@@ -204,19 +189,17 @@ internal static class ConnectionDocuments
         if (tool == "sdlc")
             foreach (var change in SdlcConnections.Events(previous, next, newRoadmap)) yield return change;
 
-        var rootProperty = tool switch { "erd" => "dialect", "wiki" => "homePageId", "ui-editor" => "startFrameId", "calendar" => "timeZone", _ => null };
+        var rootProperty = tool switch { "erd" => "dialect", "wiki" => "homePageId", "calendar" => "timeZone", _ => null };
         if (rootProperty is not null && Text(previous, rootProperty) != Text(next, rootProperty))
         {
-            var kind = tool switch { "erd" => "dialect-changed", "wiki" => "home-changed", "ui-editor" => "start-screen-changed", _ => "timezone-changed" };
+            var kind = tool switch { "erd" => "dialect-changed", "wiki" => "home-changed", _ => "timezone-changed" };
             yield return new(new(tool), kind, new Dictionary<string, string> { [rootProperty] = Text(next, rootProperty) ?? "" }, []);
-            if (tool is "wiki" or "ui-editor")
+            if (tool == "wiki")
             {
-                var nodeKind = tool == "wiki" ? "wiki-page" : "ui-screen";
-                var suffix = tool == "wiki" ? "home" : "start-screen";
-                if (Text(previous, rootProperty) is { } oldId && before.TryGetValue(new(nodeKind, oldId), out var old))
-                    yield return new(old.Reference, $"stopped-being-{suffix}", old.Fields, old.Ancestors);
-                if (Text(next, rootProperty) is { } newId && after.TryGetValue(new(nodeKind, newId), out var updated))
-                    yield return new(updated.Reference, $"became-{suffix}", updated.Fields, updated.Ancestors);
+                if (Text(previous, rootProperty) is { } oldId && before.TryGetValue(new("wiki-page", oldId), out var old))
+                    yield return new(old.Reference, "stopped-being-home", old.Fields, old.Ancestors);
+                if (Text(next, rootProperty) is { } newId && after.TryGetValue(new("wiki-page", newId), out var updated))
+                    yield return new(updated.Reference, "became-home", updated.Fields, updated.Ancestors);
             }
         }
     }

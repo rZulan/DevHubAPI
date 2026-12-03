@@ -15,7 +15,7 @@ public static class ToolDocumentValidation
     public static bool Valid(string tool, JsonElement document)
     {
         if (document.ValueKind != JsonValueKind.Object || document.GetRawText().Length > 4_000_000) return false;
-        try { return tool switch { "uml" => UmlLibraryValidation.Valid(document), "erd" => Erd(document), "ui-editor" => Design(document), "sdlc" => Roadmap(document), "notes" => Notes(document), "wiki" => WikiDocumentValidation.Valid(document), "calendar" => CalendarDocumentValidation.Valid(document), _ => false }; }
+        try { return tool switch { "uml" => UmlLibraryValidation.Valid(document), "erd" => Erd(document), "sdlc" => Roadmap(document), "notes" => Notes(document), "wiki" => WikiDocumentValidation.Valid(document), "calendar" => CalendarDocumentValidation.Valid(document), _ => false }; }
         catch (InvalidOperationException) { return false; }
     }
     private static bool Erd(JsonElement document)
@@ -102,39 +102,6 @@ public static class ToolDocumentValidation
         bool Same(IEnumerable<string> ids) {var key = ids.ToArray(); return key.Length == columns.Length && key.All(columns.Contains);}
         if (Same(fields.Where(pair => pair.Value.GetProperty("primary").GetBoolean()).Select(pair => pair.Key)) || columns.Length == 1 && fields[columns[0]].GetProperty("unique").GetBoolean()) return true;
         return table.TryGetProperty("indexes", out var indexes) && indexes.EnumerateArray().Any(index => index.GetProperty("unique").GetBoolean() && Same(index.GetProperty("fields").EnumerateArray().Select(value => value.GetString()!)));
-    }
-    private static bool Design(JsonElement document)
-    {
-        if (!Array(document, "layers", 5000, out var layers)) return false;
-        var ids = new HashSet<string>();
-        var frames = layers.EnumerateArray().Where(l => l.ValueKind == JsonValueKind.Object && Text(l, "kind") == "frame").Select(l => Text(l, "id")).ToHashSet();
-        if (document.TryGetProperty("startFrameId", out _) && (Text(document, "startFrameId") is not { } start || !frames.Contains(start))) return false;
-        foreach (var layer in layers.EnumerateArray())
-        {
-            if (layer.ValueKind != JsonValueKind.Object || !Identity(layer, ids) || !String(layer, "name", 150, true) || Text(layer, "kind") is not ("frame" or "rectangle" or "ellipse" or "text" or "button") || !Number(layer, "x", -1_000_000, 1_000_000) || !Number(layer, "y", -1_000_000, 1_000_000) || !Number(layer, "width", 16, 10000) || !Number(layer, "height", 16, 10000) || !Number(layer, "radius", 0, 5000) || !Number(layer, "strokeWidth", 0, 20) || !Number(layer, "opacity", 0, 1) || !Number(layer, "fontSize", 1, 500) || !String(layer, "text", 100000) || !Color(layer, "fill") || !Color(layer, "stroke") || !Color(layer, "textColor") || !Boolean(layer, "hidden") || !Boolean(layer, "locked")) return false;
-            if (layer.TryGetProperty("parentId", out _) && (Text(layer, "parentId") is not { } parent || !frames.Contains(parent) || Text(layer, "kind") == "frame")) return false;
-            if (layer.TryGetProperty("fontFamily", out _) && Text(layer, "fontFamily") is not ("Inter" or "Geist Variable" or "Manrope Variable" or "Arial" or "Georgia" or "IBM Plex Mono")) return false;
-            if (layer.TryGetProperty("fontWeight", out _) && !Number(layer, "fontWeight", 100, 900)) return false;
-            if (layer.TryGetProperty("lineHeight", out _) && !Number(layer, "lineHeight", .8, 3)) return false;
-            if (layer.TryGetProperty("textAlign", out _) && Text(layer, "textAlign") is not ("left" or "center" or "right")) return false;
-            if (layer.TryGetProperty("shadow", out _) && !Boolean(layer, "shadow")) return false;
-            if (layer.TryGetProperty("layout", out _) && Text(layer, "layout") is not ("free" or "horizontal" or "vertical")) return false;
-            if (layer.TryGetProperty("gap", out _) && !Number(layer, "gap", 0, 500)) return false;
-            if (layer.TryGetProperty("padding", out _) && !Number(layer, "padding", 0, 500)) return false;
-            if (layer.TryGetProperty("image", out _) && (Text(layer, "image") is not {Length: <= 2_800_000} image || !Regex.IsMatch(image, "^data:image/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/]+={0,2}$", RegexOptions.IgnoreCase))) return false;
-            if (layer.TryGetProperty("imageFit", out _) && Text(layer, "imageFit") is not ("cover" or "contain")) return false;
-            if (layer.TryGetProperty("control", out _) && Text(layer, "control") is not ("input" or "checkbox" or "toggle")) return false;
-            if (layer.TryGetProperty("interaction", out var interaction))
-            {
-                if (interaction.ValueKind != JsonValueKind.Object || Text(interaction, "action") is not ("navigate" or "back" or "overlay" or "close") || Text(interaction, "transition") is not ("instant" or "fade" or "slide")) return false;
-                if (Text(interaction, "action") is "navigate" or "overlay")
-                {
-                    if (Text(interaction, "targetId") is not { } target || !frames.Contains(target)) return false;
-                }
-                else if (interaction.TryGetProperty("targetId", out _)) return false;
-            }
-        }
-        return true;
     }
     private static bool Notes(JsonElement document)
     {

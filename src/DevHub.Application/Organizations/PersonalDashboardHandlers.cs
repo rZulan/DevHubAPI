@@ -14,7 +14,7 @@ internal sealed class GetPersonalDashboardQueryHandler(IOrganizationRepository r
         if (member is null) return Result<PersonalDashboardResponse>.Failure(OrganizationErrors.NotFound);
         var widgets = string.IsNullOrEmpty(member.PersonalDashboardLayoutJson)
             ? [] : JsonSerializer.Deserialize<DashboardWidgetDefinition[]>(member.PersonalDashboardLayoutJson) ?? [];
-        return Result<PersonalDashboardResponse>.Success(new(widgets, member.PersonalDashboardSavedAtUtc, member.PersonalDashboardWidgetGap));
+        return Result<PersonalDashboardResponse>.Success(new(OrganizationDashboard.VisibleWidgets(widgets), member.PersonalDashboardSavedAtUtc, member.PersonalDashboardWidgetGap));
     }
 }
 

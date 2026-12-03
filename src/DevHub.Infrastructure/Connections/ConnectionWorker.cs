@@ -114,6 +114,7 @@ internal sealed class ConnectionWorker(IServiceScopeFactory scopes, TimeProvider
             {
                 var rule = version.Rule;
                 if (version.ActiveAfter >= evt.Position || (version.ActiveThrough is { } end && end < evt.Position) || !rule.Enabled || !Matches(draft, rule)
+                    || !ConnectionCatalog.SupportsNodes(rule)
                     || (ConnectionCalendarSchedule.IsScheduled(draft.Kind) && evt.OccurredAtUtc < version.ActiveAtUtc)
                     || (chain.Length > 0 && !rule.IncludeAutomation)
                     || consumed.Contains((rule.Id, version.ActivationId))
@@ -203,6 +204,8 @@ internal sealed class ConnectionWorker(IServiceScopeFactory scopes, TimeProvider
         if (definition is null || definition.Deleted || definition.OwnerUserId != run.OwnerUserId || active is null || !active.Rule.Enabled
             || active.ActivationId != version.ActivationId)
             skipped = "The rule was paused or its connection changed ownership before this action.";
+        else if (!ConnectionCatalog.SupportsNodes(rule))
+            skipped = "This rule references a project tool that is no longer available.";
         else if (rule.RunOnce && active.TriggeredRunId is { } triggeredRunId && triggeredRunId != run.Id)
             skipped = "This run-once rule has already triggered.";
         else if (!await access.CanView(owner, ct) || !await access.HasManagePermission(owner, ct) || !await tools.CanManage(owner, next.Target.Kind, ct))

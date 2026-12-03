@@ -16,9 +16,9 @@ ErdSchemaChecks.Run();
 NotesChecks.Run();
 WikiChecks.Run();
 RoadmapChecks.Run();
-DesignChecks.Run();
 CalendarChecks.Run();
 UmlLibraryChecks.Run();
+Check(!ToolDocumentValidation.Valid("ui-editor", JsonSerializer.SerializeToElement(new { layers = Array.Empty<object>() })), "The removed editor no longer accepts documents");
 if (args.Contains("--schema-only")) return;
 var configuration = new ConfigurationBuilder().SetBasePath(Path.GetFullPath("src/DevHub.Api"))
     .AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", optional: true)
@@ -43,9 +43,6 @@ var documents = new Dictionary<string, JsonElement>
     ["erd"] = Json("""
     {"tables":[{"id":"t1","name":"users","x":10,"y":20,"fields":[{"id":"f1","name":"id","type":"UUID","length":"","primary":true,"nullable":false,"unique":false,"defaultValue":""}]},{"id":"t2","name":"orders","x":400,"y":200,"fields":[{"id":"f2","name":"user_id","type":"UUID","length":"","primary":false,"nullable":false,"unique":false,"defaultValue":""}]}],"relationships":[{"id":"r1","fromTable":"t1","fromField":"f1","toTable":"t2","toField":"f2","cardinality":"1:N","onDelete":"CASCADE"}]}
     """),
-    ["ui-editor"] = Json("""
-    {"startFrameId":"frame","layers":[{"id":"frame","name":"Mobile","kind":"frame","x":10,"y":20,"width":390,"height":844,"fill":"#ffffff","stroke":"#000000","strokeWidth":1,"radius":0,"opacity":1,"text":"","fontSize":16,"textColor":"#000000","hidden":false,"locked":false},{"id":"button","parentId":"frame","name":"Action","kind":"button","x":30,"y":60,"width":180,"height":48,"fill":"#8b5cf6","stroke":"#000000","strokeWidth":0,"radius":12,"opacity":0.8,"text":"Continue","fontFamily":"Geist Variable","fontWeight":600,"textAlign":"center","lineHeight":1.4,"shadow":true,"interaction":{"action":"navigate","targetId":"frame","transition":"fade"},"fontSize":16,"textColor":"#ffffff","hidden":false,"locked":false}]}
-    """),
     ["sdlc"] = Json("""{"model":"waterfall","currentPhase":2,"completed":false,"notes":{"implementation":"Building the project"}}"""),
     ["notes"] = Json("""{"notes":[{"id":"note-1","title":"Next release","body":"Review onboarding","color":"#f6e7a6","updatedAt":"2026-10-20T00:00:00.000Z"}]}"""),
     ["wiki"] = Json("""{"homePageId":"home","pages":[{"id":"home","slug":"home","title":"Home","body":"# Welcome","message":"Create home","authorId":"member","updatedAt":"2026-10-26T05:00:00.000Z","history":[{"id":"version-1","title":"Home","body":"Earlier content","message":"Initial page","authorId":"member","updatedAt":"2026-10-25T05:00:00.000Z"}]},{"id":"child","parentId":"home","slug":"installation","title":"Installation","body":"![Architecture](https://example.com/diagram.png){width=400 height=240}","message":"Add nested guide","authorId":"member","updatedAt":"2026-10-29T05:00:00.000Z","history":[]}]}""")
@@ -59,7 +56,6 @@ Check(!ToolDocumentValidation.Valid("erd", Json(optionalEnds.GetRawText().Replac
 Check(!ToolDocumentValidation.Valid("erd", Json(optionalEnds.GetRawText().Replace("\"zero-one\"", "\"invalid\""))), "Unknown endpoint symbols rejected");
 var reversed = Json(documents["erd"].GetRawText().Replace("\"fromTable\":\"t1\",\"fromField\":\"f1\",\"toTable\":\"t2\",\"toField\":\"f2\",\"cardinality\":\"1:N\"", "\"fromTable\":\"t2\",\"fromField\":\"f2\",\"toTable\":\"t1\",\"toField\":\"f1\",\"cardinality\":\"N:1\",\"leftEnd\":\"many\",\"rightEnd\":\"one\""));
 Check(ToolDocumentValidation.Valid("erd", reversed), "Many-to-one validates the referenced key on the right");
-Check(!ToolDocumentValidation.Valid("ui-editor", Json(documents["ui-editor"].GetRawText().Replace("\"parentId\":\"frame\"", "\"parentId\":\"missing\""))), "Missing parent frame rejected");
 Check(!ToolDocumentValidation.Valid("sdlc", Json("""{"model":"unknown","currentPhase":0,"completed":false,"notes":{}}""")), "Unsupported SDLC model rejected");
 Check(!ToolDocumentValidation.Valid("sdlc", Json("""{"model":"waterfall","currentPhase":2,"completed":true,"notes":{}}""")), "Premature roadmap completion rejected");
 Check(!ToolDocumentValidation.Valid("sdlc", Json("""{"model":"waterfall","currentPhase":{},"completed":false,"notes":{}}""")), "Malformed numeric property rejected without throwing");
@@ -71,6 +67,11 @@ await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         var projects = db.Projects.AsNoTracking();
         var project = isolatedDatabase is null ? await projects.FirstAsync() : await projects.SingleAsync(item => item.Name == "Smoke project");
         var owner = await db.Organizations.Where(o => o.Id == project.OrganizationId).Select(o => o.OwnerUserId).SingleAsync();
+        var retiredDocument = Json("""{"layers":[]}""");
+        var retiredGet = await service.Get(project.OrganizationId, project.Id, owner, "ui-editor", default);
+        var retiredSave = await service.Save(project.OrganizationId, project.Id, owner, "ui-editor", new(0, retiredDocument), default);
+        Check(retiredGet.Error?.Code == "Tools.NotFound" && retiredSave.Error?.Code == "Tools.NotFound",
+            "The removed editor's document API rejects reads and writes");
         await OrganizationPermissionPersistenceChecks.Run(scope.ServiceProvider, project, documents);
         foreach (var (tool, document) in documents)
         {

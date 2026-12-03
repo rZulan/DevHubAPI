@@ -15,7 +15,6 @@ public static class OrganizationPermissions
     public const string ManageConnections = "Manage connections";
     public const string EditIdeation = "Edit ideation";
     public const string EditErd = "Edit ERD";
-    public const string EditUiDesigns = "Edit UI designs";
     public const string EditStateMachines = "Edit state machines";
     public const string EditUmlDiagrams = "Edit UML diagrams";
     public const string ManageNotes = "Manage notes";
@@ -31,7 +30,7 @@ public static class OrganizationPermissions
         var granted = permissions.ToHashSet(StringComparer.Ordinal);
         return granted.Contains(Administrator) || granted.Contains(permission) || (permission switch
         {
-            EditErd or EditUiDesigns or EditStateMachines or EditUmlDiagrams or ManageNotes => granted.Contains(EditIdeation),
+            EditErd or EditStateMachines or EditUmlDiagrams or ManageNotes => granted.Contains(EditIdeation),
             ManageRoadmap => granted.Contains(ManageProjects),
             ManageConnections => granted.Contains(ManageProjects),
             ManageDashboard => granted.Contains(ManageOrganization),
@@ -55,7 +54,6 @@ public static class OrganizationPermissions
         ManageConnections,
         EditIdeation,
         EditErd,
-        EditUiDesigns,
         EditStateMachines,
         EditUmlDiagrams,
         ManageNotes,

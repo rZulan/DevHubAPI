@@ -74,11 +74,6 @@ internal static class ConnectionCatalog
         ["calendar-entry"] = [new("entry-rescheduled", "Calendar entry rescheduled", "startDate", "endDate", "startTime", "endTime", "allDay"), new("entry-kind-changed", "Calendar entry kind changed", "kind")],
         ["sticky-note"] = [new("note-body-changed", "Note body changed", "body"), new("note-color-changed", "Note color changed", "color"), new("note-emoji-changed", "Note emoji changed", "emoji")],
         ["wiki-page"] = [new("page-content-changed", "Wiki page content changed", "body"), new("page-moved", "Wiki page moved", "parentId")],
-        ["ui-screen"] = [new("screen-layout-changed", "Screen layout changed", "width", "height", "layout", "gap", "padding"),
-            new("screen-visibility-changed", "Screen visibility changed", "hidden"), new("screen-lock-changed", "Screen lock changed", "locked")],
-        ["ui-layer"] = [new("layer-content-changed", "Layer content changed", "text", "image", "control"), new("layer-moved", "Layer changed parent", "parentId"),
-            new("layer-visibility-changed", "Layer visibility changed", "hidden"), new("layer-lock-changed", "Layer lock changed", "locked"),
-            new("layer-interaction-changed", "Prototype interaction changed", "interaction")],
         ["uml-diagram"] = [new("diagram-type-changed", "Diagram type changed", "type")],
         ["uml-element"] = [new("element-details-changed", "Element details changed", "text", "umlDetails", "umlSymbol"),
             new("element-visibility-changed", "Element visibility changed", "hidden"), new("element-lock-changed", "Element lock changed", "locked")],
@@ -193,23 +188,6 @@ internal static class ConnectionCatalog
             [SetTitle, Choice("replace-body", "Replace Markdown", Body with { Required = false }), Choice("append-body", "Append Markdown", Body),
                 Choice("create-subpage", "Create subpage", Title, Body with { Required = false }), Choice("move-page", "Move page", Parent), Choice("set-home", "Set as wiki home"), Delete]),
 
-        new("ui-editor", "ui-editor", "UI/UX Editor", [.. EventSet("screen", "Screen", Name, true), .. EventSet("layer", "Layer", Name, true), .. DetailChoices("ui-screen", "ui-layer"), Choice("start-screen-changed", "Start screen changed")],
-            [Exists, Choice("screen-exists", "A screen with this name exists", Name)], [Choice("create-screen", "Create screen", Name), CreateLayer()]),
-        new("ui-screen", "ui-editor", "UI screen", [.. EventSet("screen", "Screen", Name), .. EventSet("layer", "Layer", Name, true), .. DetailChoices("ui-screen", "ui-layer"),
-                Choice("became-start-screen", "Became the start screen"), Choice("stopped-being-start-screen", "Stopped being the start screen")],
-            [Exists, NameIs, Choice("is-start", "Screen is the start screen"), Choice("hidden", "Screen is hidden"), Choice("locked", "Screen is locked")],
-            [Rename, CreateLayer(), Choice("set-start", "Set as start screen"), Choice("duplicate-screen", "Duplicate screen"),
-                Choice("set-layout", "Set layout", Select("layout", "Layout", ["free", "vertical", "horizontal"]), Field("gap", "Gap", "number", false), Field("padding", "Padding", "number", false)),
-                .. VisibilityActions(), Delete]),
-        new("ui-layer", "ui-editor", "UI layer", [.. EventSet("layer", "Layer", Name), .. DetailChoices("ui-layer")],
-            [Exists, NameIs, Choice("hidden", "Layer is hidden"), Choice("locked", "Layer is locked")],
-            [Rename, Choice("set-text", "Set text", Field("text", "Text", "multiline", false)), Choice("duplicate-layer", "Duplicate layer"),
-                Choice("move-layer", "Move layer to screen", Field("parentId", "Destination screen", required: false)),
-                Choice("set-style", "Set layer colors", Field("fill", "Fill", "color", false), Field("stroke", "Border", "color", false), Field("textColor", "Text color", "color", false)),
-                Choice("configure-interaction", "Configure prototype interaction", Select("interaction", "Interaction", ["navigate", "overlay", "back", "close"]),
-                    Field("targetId", "Destination screen", required: false), Select("transition", "Transition", ["instant", "fade", "slide"], false)),
-                Choice("clear-interaction", "Clear prototype interaction"), .. VisibilityActions(), Delete]),
-
         new("uml", "uml", "UML", [.. EventSet("diagram", "Diagram", Name, true), .. EventSet("element", "Element", Field("kind", "Shape kind"), true, false),
                 .. EventSet("relationship", "UML relationship", Field("kind", "Shape kind"), true, false), .. DetailChoices("uml-diagram", "uml-element", "uml-relationship")],
             [Exists, Choice("diagram-exists", "A diagram with this name exists", Name)], [Choice("create-diagram", "Create diagram", Name, UmlType)]),
@@ -236,8 +214,11 @@ internal static class ConnectionCatalog
         .. SdlcConnections.Capabilities
     ];
 
-    private static ConnectionChoice CreateLayer() => Choice("create-layer", "Create layer", Name,
-        Select("kind", "Layer kind", ["rectangle", "ellipse", "text", "button"]), Field("text", "Text", "multiline", false));
+    private static readonly HashSet<string> NodeKinds = Entries.Select(entry => entry.NodeKind).ToHashSet(StringComparer.Ordinal);
+
+    internal static bool SupportsNodes(ConnectionRule rule) => NodeKinds.Contains(rule.Source.Kind)
+        && rule.Conditions.All(condition => NodeKinds.Contains(condition.Node.Kind))
+        && rule.Actions.All(action => NodeKinds.Contains(action.Target.Kind));
 
     private static ConnectionChoice[] VisibilityActions() => [Choice("hide", "Hide"), Choice("show", "Show"), Choice("lock", "Lock"), Choice("unlock", "Unlock")];
 }

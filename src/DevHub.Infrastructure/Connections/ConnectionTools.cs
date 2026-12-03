@@ -33,7 +33,6 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
             "todo" or "calendar" => OrganizationPermissions.ManageTasks,
             "erd" => OrganizationPermissions.EditErd,
             "bug-reports" => OrganizationPermissions.ManageBugReports,
-            "ui-editor" => OrganizationPermissions.EditUiDesigns,
             "uml" => OrganizationPermissions.EditUmlDiagrams,
             "sdlc" => OrganizationPermissions.ManageRoadmap,
             "wiki" => OrganizationPermissions.ManageWiki,
@@ -51,9 +50,11 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
         var boardList = await todos.List(scope.OrganizationId, scope.ProjectId, scope.UserId, ct);
         foreach (var board in boardList.Value ?? []) nodes.AddRange(TodoNodes(board));
 
-        var projectDocuments = await db.ProjectDocuments.AsNoTracking().Where(document => document.ProjectId == scope.ProjectId)
+        var toolTypes = ConnectionDocuments.Tools.Keys.ToArray();
+        var projectDocuments = await db.ProjectDocuments.AsNoTracking()
+            .Where(document => document.ProjectId == scope.ProjectId && toolTypes.Contains(document.ToolType))
             .Select(document => new { document.ToolType, document.ContentJson }).ToArrayAsync(ct);
-        foreach (var document in projectDocuments.Where(document => ConnectionDocuments.Tools.ContainsKey(document.ToolType)))
+        foreach (var document in projectDocuments)
         {
             if (document.ContentJson is not { } content) continue;
             using var json = JsonDocument.Parse(content);
@@ -129,12 +130,6 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
             }
         }
         if (tool == "sdlc" && reference.Kind == "sdlc-phase") itemOptions = new() { ["ownerId"] = await UserOptions(scope.OrganizationId, ct) };
-        if (reference.Kind == "ui-layer")
-        {
-            var screens = ConnectionDocuments.Snapshots(tool, document.Document ?? default).Where(node => node.Reference.Kind == "ui-screen")
-                .Select(node => new ConnectionOption(node.Reference.Id!, node.Label)).ToArray();
-            itemOptions = new() { ["parentId"] = screens, ["targetId"] = screens };
-        }
         if (reference.Kind is "uml-diagram" or "uml-relationship")
         {
             var diagramId = reference.Kind == "uml-diagram" ? reference.Id : reference.ParentId;
@@ -242,7 +237,6 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
             "check-exists" => current is not null && ConstraintOptions(current, "checks").Any(option => Same(option.Label, args.GetValueOrDefault("name"))),
             "entry-exists" => Has("calendar-entry", args.GetValueOrDefault("title", "")),
             "note-exists" => Has("sticky-note", args.GetValueOrDefault("title", "")),
-            "screen-exists" => Has("ui-screen", args.GetValueOrDefault("name", "")),
             "diagram-exists" => Has("uml-diagram", args.GetValueOrDefault("name", "")),
             "page-exists" => Has("wiki-page", args.GetValueOrDefault("title", "")),
             "type-is" => Same(Field("type"), args.GetValueOrDefault("type")),
@@ -256,7 +250,6 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
             "hidden" => Field("hidden") == "true",
             "locked" => Field("locked") == "true",
             "is-home" => node.Id == ConnectionDocuments.Text(document, "homePageId"),
-            "is-start" => node.Id == ConnectionDocuments.Text(document, "startFrameId"),
             "body-contains" => current?.Tracked.TryGetValue("body", out var body) == true &&
                 body.GetString()?.Contains(args.GetValueOrDefault("text", ""), StringComparison.OrdinalIgnoreCase) == true,
             _ => false

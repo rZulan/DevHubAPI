@@ -136,10 +136,26 @@ internal static class SdlcConnectionChecks
             throw new InvalidOperationException("Starting a disconnected roadmap did not reset the plan and preserve existing To-do boards.");
         if (reopenEvents != await PhaseReopenEvents())
             throw new InvalidOperationException("Resetting the same model treated its new phases as reopened work.");
-        Require(await documents.InitializeSdlc(scope.OrganizationId, scope.ProjectId, scope.UserId, new(disconnected.Revision, "iterative"), ct));
+        foreach (var invalid in new Dictionary<string, string[]>[]
+        {
+            new() { ["requirements"] = ["Wrong phase for Iterative"] },
+            new() { ["planning"] = ["Decision log", " Decision log "] },
+            new() { ["planning"] = [" "] },
+        })
+            if ((await documents.InitializeSdlc(scope.OrganizationId, scope.ProjectId, scope.UserId,
+                new(disconnected.Revision, "iterative", Deliverables: invalid), ct)).Error?.Type != ErrorType.Validation)
+                throw new InvalidOperationException("Initialization accepted invalid phase deliverables.");
+        var customizedSetup = Require(await documents.InitializeSdlc(scope.OrganizationId, scope.ProjectId, scope.UserId,
+            new(disconnected.Revision, "iterative", Deliverables: new() { ["planning"] = [" Decision log ", "Prototype scope"], ["design"] = [] }), ct));
+        var initialWork = customizedSetup.Document!.Value.GetProperty("work");
+        if (!initialWork.GetProperty("planning").GetProperty("deliverables").EnumerateArray().Select(item => item.GetString())
+                .SequenceEqual(["Decision log", "Prototype scope"]) || initialWork.GetProperty("design").GetProperty("deliverables").GetArrayLength() != 0)
+            throw new InvalidOperationException("Setup did not persist the edited and cleared deliverable lists.");
         var replacementBoards = Require(await Boards()).Where(board => originalBoards.All(previous => previous.Id != board.Id)).ToArray();
         if (replacementBoards.Length != 6 || !replacementBoards.Single(board => board.Name == "Analyze").Tasks
-            .Select(task => task.Title).SequenceEqual(["Refined requirements", "risk assessment"]))
+            .Select(task => task.Title).SequenceEqual(["Refined requirements", "risk assessment"]) ||
+            !replacementBoards.Single(board => board.Name == "Plan").Tasks.Select(task => task.Title).SequenceEqual(["Decision log", "Prototype scope"]) ||
+            replacementBoards.Single(board => board.Name == "Design").Tasks.Count != 0)
             throw new InvalidOperationException("A connected reset did not create distinct boards for the replacement model.");
         Console.WriteLine("SDLC initialization, connected To-do boards, custom completion columns, dates, permissions and reset checks passed.");
 

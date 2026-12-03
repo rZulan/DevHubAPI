@@ -35,7 +35,8 @@ public sealed class OrganizationRole : BaseEntity
     public string PermissionsValue { get; private set; } = string.Empty;
     public Organization Organization { get; private set; } = null!;
     public IReadOnlyList<string> Permissions => PermissionsValue
-        .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        .Split('|', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+        .Where(OrganizationPermissions.All.Contains).ToArray();
 
     public static OrganizationRole CreateOwner(
         Guid organizationId,

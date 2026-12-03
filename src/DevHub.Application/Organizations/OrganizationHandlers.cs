@@ -623,7 +623,7 @@ internal static class OrganizationDashboard
     private static Dictionary<string, (double Width, double Height, bool Fixed)> BuildWidgetDimensions()
     {
         var result = new Dictionary<string, (double, double, bool)>(StringComparer.Ordinal);
-        foreach (var link in new[] { "teams", "org-chart", "sdlc", "todo", "calendar", "bug-reports", "erd", "ui-editor", "uml", "project-wiki", "project" })
+        foreach (var link in new[] { "teams", "org-chart", "sdlc", "todo", "calendar", "bug-reports", "erd", "uml", "project-wiki", "project" })
         {
             result.Add($"link-{link}-card", (1.25, 1, true));
             result.Add($"link-{link}-chip", (1, 0.5, true));
@@ -642,6 +642,9 @@ internal static class OrganizationDashboard
         return result;
     }
 
+    internal static DashboardWidgetDefinition[] VisibleWidgets(DashboardWidgetDefinition[] widgets) =>
+        widgets.Where(widget => widget.Type is not ("link-ui-editor-card" or "link-ui-editor-chip")).ToArray();
+
     public static OrganizationDashboardResponse ToDashboardResponse(this Organization organization)
     {
         if (string.IsNullOrWhiteSpace(organization.DashboardLayoutJson))
@@ -653,7 +656,7 @@ internal static class OrganizationDashboard
         {
             var widgets = JsonSerializer.Deserialize<DashboardWidgetDefinition[]>(
                 organization.DashboardLayoutJson) ?? [];
-            return new OrganizationDashboardResponse(widgets, organization.DashboardPublishedAtUtc, organization.DashboardWidgetGap);
+            return new OrganizationDashboardResponse(VisibleWidgets(widgets), organization.DashboardPublishedAtUtc, organization.DashboardWidgetGap);
         }
         catch (JsonException)
         {
