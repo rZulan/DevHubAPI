@@ -49,6 +49,21 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
                 .ThenInclude(team => team.Members)
             .SingleOrDefaultAsync(organization => organization.Id == id, cancellationToken);
 
+    public Task<OrganizationRoleMoveOutcome> MoveRoleAsync(Guid organizationId, Guid requestingUserId, Guid roleId, int direction, Guid? targetRoleId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            dbContext.ChangeTracker.Clear();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+            var lockedId = await dbContext.Database.SqlQuery<Guid>($"SELECT [Id] AS [Value] FROM [Organizations] WITH (UPDLOCK, HOLDLOCK) WHERE [Id] = {organizationId}").SingleOrDefaultAsync(cancellationToken);
+            if (lockedId == Guid.Empty) return OrganizationRoleMoveOutcome.OrganizationNotFound;
+            var organization = await GetByIdAsync(organizationId, cancellationToken);
+            if (organization is null || !organization.HasMember(requestingUserId)) return OrganizationRoleMoveOutcome.OrganizationNotFound;
+            if (!organization.MoveRole(requestingUserId, roleId, direction, now, targetRoleId)) return OrganizationRoleMoveOutcome.Blocked;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return OrganizationRoleMoveOutcome.Moved;
+        });
+
     public Task<bool> TryTransferOwnershipAsync(Guid organizationId, Guid currentOwnerId, Guid newOwnerId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {

@@ -11,6 +11,7 @@ public interface IOrganizationRepository
     Task<bool> IsMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<DevHub.Application.Organizations.OrganizationResponse>> ListSummariesForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<Organization?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+    Task<OrganizationRoleMoveOutcome> MoveRoleAsync(Guid organizationId, Guid requestingUserId, Guid roleId, int direction, Guid? targetRoleId, DateTimeOffset now, CancellationToken cancellationToken = default);
     Task<bool> TryTransferOwnershipAsync(Guid organizationId, Guid currentOwnerId, Guid newOwnerId, DateTimeOffset now, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Organization>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> ListMembersAsync(Guid organizationId, CancellationToken cancellationToken = default);
@@ -22,3 +23,5 @@ public interface IOrganizationRepository
     void AddInvite(OrganizationInvite invite);
     void Remove(Organization organization);
 }
+
+public enum OrganizationRoleMoveOutcome { Moved, OrganizationNotFound, Blocked }

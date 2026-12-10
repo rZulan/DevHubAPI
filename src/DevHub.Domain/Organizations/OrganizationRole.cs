@@ -81,5 +81,11 @@ public sealed class OrganizationRole : BaseEntity
         MarkUpdated(updatedAtUtc);
     }
 
+    internal void MoveToPosition(int position, DateTimeOffset updatedAtUtc)
+    {
+        Position = position;
+        MarkUpdated(updatedAtUtc);
+    }
+
     public bool HasPermission(string permission) => OrganizationPermissions.Grants(Permissions, permission);
 }

@@ -34,6 +34,16 @@ internal static class OrganizationSettingsChecks
         Check(!organization.MoveRole(manager,targetRole.Id,-1,now),"cannot reorder past own or higher role");
         Check(organization.MoveRole(owner,targetRole.Id,-1,now) && managerRole.Position == positions.Item2 && targetRole.Position == positions.Item1,"role order swap preserves both positions");
         Check(targetRole.HasPermission(OrganizationPermissions.EditErd) && !targetRole.HasPermission(OrganizationPermissions.ManageNotes),"reordering preserves grants");
+        var reviewer = organization.AddRole("Reviewer", "#f472b6", [], now);
+        var contributor = organization.AddRole("Contributor", "#38bdf8", [], now);
+        Check(!organization.MoveRole(manager, contributor.Id, -1, now, targetRole.Id), "dragging cannot cross the manage roles boundary");
+        Check(!organization.MoveRole(owner, contributor.Id, 1, now, organization.Roles.Single(role => role.IsOwnerRole).Id), "protected roles cannot be drop targets");
+        Check(organization.MoveRole(owner, contributor.Id, -1, now, targetRole.Id) &&
+            organization.Roles.Where(role => !role.IsOwnerRole && !role.IsDefaultRole).OrderBy(role => role.Position)
+                .Select(role => role.Id).SequenceEqual([contributor.Id, targetRole.Id, managerRole.Id, reviewer.Id]),
+            "dragging across several roles shifts the intervening roles into the available positions");
+        Check(organization.MoveRole(owner, contributor.Id, -1, now, targetRole.Id) && contributor.Position == positions.Item1,
+            "repeating the same drop leaves the hierarchy in place");
         var invites = new List<OrganizationInvite> {OrganizationInvite.Create(organization.Id,owner,"owner-hash",now.AddDays(7),now), OrganizationInvite.Create(organization.Id,manager,"manager-hash",now.AddDays(7),now)};
         var saves = 0;
         var repository = Stub.Create<IOrganizationRepository>((method,args) => method.Name switch

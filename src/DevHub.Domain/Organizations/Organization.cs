@@ -165,19 +165,30 @@ public sealed class Organization : BaseEntity
         return true;
     }
 
-    public bool MoveRole(Guid requestingUserId, Guid roleId, int direction, DateTimeOffset now)
+    public bool MoveRole(Guid requestingUserId, Guid roleId, int direction, DateTimeOffset now, Guid? targetRoleId = null)
     {
         if (direction is not (-1 or 1)) return false;
         var roles = _roles.Where(role => !role.IsOwnerRole && !role.IsDefaultRole).OrderBy(role => role.Position).ToArray();
         var index = Array.FindIndex(roles, role => role.Id == roleId);
-        var targetIndex = index + direction;
-        if (index < 0 || targetIndex < 0 || targetIndex >= roles.Length) return false;
-        var source = roles[index];
-        var target = roles[targetIndex];
-        if (!CanManageRole(requestingUserId, source) || !CanManageRole(requestingUserId, target) || source.Position == target.Position) return false;
-        var sourcePosition = source.Position;
-        source.Update(source.Name, source.Color, target.Position, source.Permissions, now);
-        target.Update(target.Name, target.Color, sourcePosition, target.Permissions, now);
+        var targetIndex = targetRoleId is { } id ? Array.FindIndex(roles, role => role.Id == id) : index + direction;
+        if (index < 0 || targetIndex < 0 || targetIndex >= roles.Length || index == targetIndex) return false;
+        if (!CanManageRole(requestingUserId, roles[targetIndex])) return false;
+
+        // An explicit target specifies the gap before or after that role.
+        var destination = targetRoleId.HasValue
+            ? targetIndex + (direction == 1 ? 1 : 0) - (index < targetIndex ? 1 : 0)
+            : targetIndex;
+        var first = Math.Min(index, destination);
+        var affected = roles[first..(Math.Max(index, destination) + 1)];
+        if (affected.Any(role => !CanManageRole(requestingUserId, role))) return false;
+        var positions = affected.Select(role => role.Position).ToArray();
+        if (positions.Distinct().Count() != affected.Length) return false;
+        if (index == destination) return true;
+
+        var moved = affected.ToList();
+        moved.RemoveAt(index - first);
+        moved.Insert(destination - first, roles[index]);
+        for (var i = 0; i < moved.Count; i++) moved[i].MoveToPosition(positions[i], now);
         return true;
     }
 

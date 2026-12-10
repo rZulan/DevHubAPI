@@ -29,7 +29,7 @@ public sealed record SaveOrganizationRoleRequest(
     }
 }
 
-public sealed record MoveOrganizationRoleRequest([Range(-1, 1)] int Direction);
+public sealed record MoveOrganizationRoleRequest([Range(-1, 1)] int Direction, Guid? TargetRoleId = null);
 
 public sealed record SaveOrganizationDashboardRequest(
     [Required] IReadOnlyList<DashboardWidgetDefinition> Widgets,
@@ -368,7 +368,7 @@ public sealed class OrganizationsController(
     public async Task<IActionResult> MoveRole(Guid organizationId, Guid roleId, [FromBody] MoveOrganizationRoleRequest request, CancellationToken cancellationToken)
     {
         if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
-        var result = await sender.Send(new MoveOrganizationRoleCommand(organizationId, roleId, userId, request.Direction), cancellationToken);
+        var result = await sender.Send(new MoveOrganizationRoleCommand(organizationId, roleId, userId, request.Direction, request.TargetRoleId), cancellationToken);
         if (result.IsSuccess) await realtime.Changed(organizationId);
         return result.IsSuccess ? NoContent() : Failure(result.Error!);
     }
