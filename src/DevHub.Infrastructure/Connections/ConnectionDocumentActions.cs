@@ -463,7 +463,11 @@ internal static partial class ConnectionDocumentActions
     {
         ["id"] = NewId(), ["umlSymbol"] = symbol, ["kind"] = relation ? "arrow" : "rectangle", ["text"] = label,
         ["x"] = 48 + place % 6 * 245, ["y"] = 48 + place / 6 * 160, ["width"] = 200, ["height"] = relation ? 48 : 110,
-        ["appearance"] = "outlined", ["fillColor"] = "#ffffff", ["outlineColor"] = "#312e81", ["outlineStyle"] = "solid",
+        ["appearance"] = "outlined", ["fillColor"] = "#000000", ["outlineColor"] = "#000000", ["outlineStyle"] = "solid",
+        ["themeColors"] = new JsonObject
+        {
+            ["dark"] = new JsonObject { ["fillColor"] = "#ffffff", ["outlineColor"] = "#ffffff" }
+        },
         ["cornerRadius"] = 0, ["outlineWidth"] = 2, ["fontFamily"] = "Geist", ["fontSize"] = 14,
         ["textColor"] = "auto", ["textAlign"] = "left", ["verticalAlign"] = "top", ["bold"] = false, ["italic"] = false,
         ["underline"] = false, ["strikethrough"] = false, ["rotation"] = 0, ["flipHorizontal"] = false, ["flipVertical"] = false,

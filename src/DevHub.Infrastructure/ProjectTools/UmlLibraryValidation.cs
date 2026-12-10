@@ -20,6 +20,7 @@ public static class UmlLibraryValidation
             foreach (var item in items.EnumerateArray())
             {
                 if (Text(item,"umlSymbol") is not { } symbol || !Symbols.Contains(symbol)) return false;
+                if (item.TryGetProperty("themeColors", out var colors) && !ValidThemeColors(colors)) return false;
                 foreach (var flag in new[] {"locked","hidden"})
                     if (item.TryGetProperty(flag,out var boolean) && boolean.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
                 if (item.TryGetProperty("umlDetails",out var details))
@@ -29,6 +30,22 @@ public static class UmlLibraryValidation
                         if (Text(details,key) is not { } content || content.Length > (key is "attributes" or "operations" or "operands" ? 10000 : key == "name" ? 150 : 2000)) return false;
                 }
                 if (item.TryGetProperty("connection",out var connection) && (!Connectors.Contains(symbol) || !ValidConnection(connection,index,Text(item,"id")!))) return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool ValidThemeColors(JsonElement colors)
+    {
+        if (colors.ValueKind != JsonValueKind.Object) return false;
+        foreach (var theme in colors.EnumerateObject())
+        {
+            if (theme.Name is not ("light" or "dark") || theme.Value.ValueKind != JsonValueKind.Object) return false;
+            foreach (var color in theme.Value.EnumerateObject())
+            {
+                if (color.Name is not ("fillColor" or "outlineColor") || color.Value.ValueKind != JsonValueKind.String
+                    || color.Value.GetString() is not { Length: 7 } hex || hex[0] != '#' || !hex.Skip(1).All(Uri.IsHexDigit))
+                    return false;
             }
         }
         return true;
