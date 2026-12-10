@@ -8,7 +8,7 @@ namespace DevHub.Infrastructure.Persistence.Repositories;
 
 internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepository
 {
-    private static readonly Expression<Func<User, DiscoveryProfile>> DiscoveryProfileProjection = user => new(
+    private static Expression<Func<User, DiscoveryProfile>> DiscoveryProfileProjection(bool includeBio) => user => new(
         user.Id,
         user.Username,
         user.FirstName,
@@ -17,7 +17,11 @@ internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepo
             .Where(account => account.AvatarUrl != null && account.AvatarUrl != "")
             .OrderBy(account => account.Provider)
             .Select(account => account.AvatarUrl)
-            .FirstOrDefault());
+            .FirstOrDefault(),
+        user.DiscoveryDisplayName,
+        user.DiscoveryHeadline,
+        includeBio ? user.DiscoveryBio : null,
+        user.DiscoveryAccent);
 
     public Task<User?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
         dbContext.Users
@@ -70,7 +74,7 @@ internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepo
         return await profiles
             .OrderBy(user => user.NormalizedUsername)
             .Take(limit)
-            .Select(DiscoveryProfileProjection)
+            .Select(DiscoveryProfileProjection(includeBio: false))
             .ToListAsync(cancellationToken);
     }
 
@@ -82,7 +86,7 @@ internal sealed class UserRepository(ApplicationDbContext dbContext) : IUserRepo
         var normalizedUsername = User.NormalizeUsername(username);
         return dbContext.Users
             .Where(user => user.NormalizedUsername == normalizedUsername)
-            .Select(DiscoveryProfileProjection)
+            .Select(DiscoveryProfileProjection(includeBio: true))
             .SingleOrDefaultAsync(cancellationToken);
     }
 

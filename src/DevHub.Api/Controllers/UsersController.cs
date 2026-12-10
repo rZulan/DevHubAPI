@@ -90,6 +90,22 @@ public sealed class UsersController(
     }
 
     /// <summary>
+    /// Update the signed-in user's Discovery mini profile and full profile.
+    /// </summary>
+    [HttpPatch("me/discovery")]
+    [ProducesResponseType<DiscoveryProfileSettings>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> UpdateDiscoveryProfile(
+        [FromBody] DiscoveryProfileSettings settings,
+        CancellationToken cancellationToken)
+    {
+        if (GetAuthenticatedUserId() is not { } userId)
+            return Unauthorized();
+
+        var result = await sender.Send(new UpdateDiscoveryProfileCommand(userId, settings), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
+    /// <summary>
     /// Update the current user's public profile.
     /// </summary>
     [HttpPatch("me")]

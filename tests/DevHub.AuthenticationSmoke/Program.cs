@@ -65,8 +65,8 @@ await app.StartAsync();
 using var client=new HttpClient(new HttpClientHandler {UseCookies=false,AllowAutoRedirect=false}) {BaseAddress=new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())};
 var checks=new List<object>();var failures=0;
 void Check(string name,bool passed){checks.Add(new {name,passed});if(!passed)failures++;Console.WriteLine($"{(passed?"PASS":"FAIL")} {name}");}
-async Task<HttpResponseMessage> Send(string route,string? cookie=null,HttpMethod? method=null,string? origin=null){
-    using var request=new HttpRequestMessage(method??HttpMethod.Get,route);
+async Task<HttpResponseMessage> Send(string route,string? cookie=null,HttpMethod? method=null,string? origin=null,HttpContent? content=null){
+    using var request=new HttpRequestMessage(method??HttpMethod.Get,route) { Content = content };
     if(cookie is not null)request.Headers.Add("Cookie",cookie);
     if(origin is not null)request.Headers.Add("Origin",origin);
     return await client.SendAsync(request);
@@ -151,8 +151,41 @@ try{
         var profile = document.RootElement;
         Check("Discovery profile lookup is case insensitive and exposes only profile fields",
             response.IsSuccessStatusCode && profile.GetProperty("id").GetGuid() == bob.Id
-            && profile.GetProperty("username").GetString() == "bob" && profile.EnumerateObject().Count() == 5);
+            && profile.GetProperty("username").GetString() == "bob"
+            && profile.EnumerateObject().Select(property => property.Name).Order()
+                .SequenceEqual(new[] { "accent", "avatarUrl", "bio", "displayName", "firstName", "headline", "id", "lastName", "username" }));
     }
+    const string discoverySettingsRoute = "/api/users/me/discovery";
+    const string discoveryOrigin = "http://localhost:5173";
+    var markdownBio = "    const project = \"Discovery\";\n\n" + new string('a', 700) + "\n\n![Demo](https://example.test/demo.gif)\n";
+    var discoverySettings = new DiscoveryProfileSettings("  Bob Builds  ", "Design engineer", markdownBio, "violet");
+    using (var anonymous = await Send(discoverySettingsRoute, method: HttpMethod.Patch, origin: discoveryOrigin, content: JsonContent.Create(discoverySettings)))
+        Check("Editing Discovery settings requires sign-in", anonymous.StatusCode == HttpStatusCode.Unauthorized);
+    using (var invalid = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
+        JsonContent.Create(discoverySettings with { Headline = new string('a', 81), Accent = "unknown" })))
+        Check("Discovery rejects an invalid headline and accent", invalid.StatusCode == HttpStatusCode.BadRequest);
+    using (var tooLong = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
+        JsonContent.Create(discoverySettings with { Bio = new string('a', 10_001) })))
+        Check("Discovery rejects Markdown over the bio limit", tooLong.StatusCode == HttpStatusCode.BadRequest);
+    using (var updated = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin, JsonContent.Create(discoverySettings)))
+        Check("Discovery settings save for the signed-in account",
+            updated.IsSuccessStatusCode && await updated.Content.ReadFromJsonAsync<DiscoveryProfileSettings>() == discoverySettings with { DisplayName = "Bob Builds" }
+            && alice.DiscoveryDisplayName is null && bob.FirstName == "Bob");
+    using (var response = await Send("/api/users/profiles/bob", aliceSession))
+    {
+        var profile = await response.Content.ReadFromJsonAsync<DiscoveryProfile>();
+        Check("The full profile preserves Markdown and its whitespace", profile?.DisplayName == "Bob Builds" && profile.Bio == markdownBio);
+    }
+    using (var response = await Send("/api/users/discovery", aliceSession))
+    {
+        var page = await response.Content.ReadFromJsonAsync<DiscoveryProfilePage>();
+        var profile = page?.Items.SingleOrDefault(item => item.Id == bob.Id);
+        Check("The traveler listing carries mini-profile fields only", profile?.Headline == "Design engineer" && profile.Accent == "violet" && profile.Bio is null);
+    }
+    using (var cleared = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
+        JsonContent.Create(new DiscoveryProfileSettings("", "", "", null))))
+        Check("Clearing custom fields restores the account default", cleared.IsSuccessStatusCode &&
+            (await cleared.Content.ReadFromJsonAsync<DiscoveryProfileSettings>()) == new DiscoveryProfileSettings(null, null, null, null));
     var linking=await Start("github",aliceSession,true);
     using(var callbackResponse=await Callback(linking)){
         var before=store.Accounts.Count;
@@ -221,13 +254,15 @@ sealed class MemoryStore:IUserRepository,IExternalAccountRepository,IRefreshToke
     public Task<IReadOnlyList<DiscoveryProfile>> ListDiscoveryProfilesAsync(Guid viewerId, string? after, int limit, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<DiscoveryProfile>>(Users
             .Where(user => user.Id != viewerId && StringComparer.OrdinalIgnoreCase.Compare(user.Username, after) > 0)
-            .OrderBy(user => user.Username, StringComparer.OrdinalIgnoreCase).Take(limit).Select(ToDiscoveryProfile).ToArray());
+            .OrderBy(user => user.Username, StringComparer.OrdinalIgnoreCase).Take(limit)
+            .Select(user => ToDiscoveryProfile(user) with { Bio = null }).ToArray());
     public Task<DiscoveryProfile?> GetDiscoveryProfileAsync(string username, CancellationToken cancellationToken) =>
         Task.FromResult(Users.SingleOrDefault(user => user.Username.Equals(username, StringComparison.OrdinalIgnoreCase)) is { } user
             ? ToDiscoveryProfile(user)
             : null);
     private static DiscoveryProfile ToDiscoveryProfile(User user) =>
-        new(user.Id, user.Username, user.FirstName, user.LastName, user.AvatarUrl);
+        new(user.Id, user.Username, user.FirstName, user.LastName, user.AvatarUrl,
+            user.DiscoveryDisplayName, user.DiscoveryHeadline, user.DiscoveryBio, user.DiscoveryAccent);
     public Task<bool> UsernameExistsAsync(string username,Guid? excludingUserId=null,CancellationToken cancellationToken=default)=>Task.FromResult(Users.Any(u=>u.Id!=excludingUserId&&u.Username.Equals(username,StringComparison.OrdinalIgnoreCase)));
     public void Add(User user){Users.Add(user);foreach(var account in user.ExternalAccounts)Accounts.Add(account);}
     public Task<ExternalAccount?> GetByProviderIdentityAsync(string provider,string providerUserId,CancellationToken cancellationToken=default)=>Task.FromResult(Accounts.SingleOrDefault(a=>a.Provider==provider&&a.ProviderUserId==providerUserId));

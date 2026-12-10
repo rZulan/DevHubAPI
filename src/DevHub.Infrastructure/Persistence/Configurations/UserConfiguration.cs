@@ -51,6 +51,11 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
         builder.Property(user => user.AvatarUrl)
             .HasMaxLength(2048);
 
+        builder.Property(user => user.DiscoveryDisplayName).HasMaxLength(60);
+        builder.Property(user => user.DiscoveryHeadline).HasMaxLength(80);
+        builder.Property(user => user.DiscoveryBio).HasMaxLength(10_000);
+        builder.Property(user => user.DiscoveryAccent).HasMaxLength(12);
+
         builder.Ignore(user => user.HasPassword);
 
         builder.Property(user => user.CreatedAtUtc)

@@ -17,7 +17,7 @@ namespace DevHub.Infrastructure.Persistence.Migrations
         // If you encounter a merge conflict in the line below, it means you need to
         // discard one of the migration branches and recreate its migrations on top of
         // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-        public override string LastMigrationId => "20261120050031_AddColorSchemeGradients";
+        public override string LastMigrationId => "20261209082416_ExpandDiscoveryProfileBio";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1195,6 +1195,22 @@ namespace DevHub.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date");
+
+                    b.Property<string>("DiscoveryAccent")
+                        .HasMaxLength(12)
+                        .HasColumnType("nvarchar(12)");
+
+                    b.Property<string>("DiscoveryBio")
+                        .HasMaxLength(10000)
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("DiscoveryDisplayName")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<string>("DiscoveryHeadline")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
 
                     b.Property<string>("Email")
                         .IsRequired()

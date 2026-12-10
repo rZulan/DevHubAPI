@@ -51,6 +51,10 @@ public sealed class User : BaseEntity
     public string? PasswordHash { get; private set; }
 
     public string? AvatarUrl { get; private set; }
+    public string? DiscoveryDisplayName { get; private set; }
+    public string? DiscoveryHeadline { get; private set; }
+    public string? DiscoveryBio { get; private set; }
+    public string? DiscoveryAccent { get; private set; }
 
     public bool HasPassword => !string.IsNullOrWhiteSpace(PasswordHash);
 
@@ -138,6 +142,15 @@ public sealed class User : BaseEntity
         }
 
         _externalAccounts.Add(externalAccount);
+    }
+
+    public void UpdateDiscoveryProfile(string? displayName, string? headline, string? bio, string? accent, DateTimeOffset updatedAtUtc)
+    {
+        DiscoveryDisplayName = displayName;
+        DiscoveryHeadline = headline;
+        DiscoveryBio = bio;
+        DiscoveryAccent = accent;
+        MarkUpdated(updatedAtUtc);
     }
 
     public void RemoveExternalAccount(ExternalAccount externalAccount) =>
