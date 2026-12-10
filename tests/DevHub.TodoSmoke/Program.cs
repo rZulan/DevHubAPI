@@ -131,11 +131,10 @@ try
     Check(Require(await service.Get(org, project.Id, first.Id, owner, ct)).Tasks.Single(t => t.Id == task.Id).AssigneeId is null, "Unassignment persists");
     var defaults = Require(await service.Get(org, project.Id, first.Id, owner, ct));
     Check(defaults.Columns.Select(c => c.Id).SequenceEqual(new[] { "pending", "progress", "done" }), "Every TODO starts with three default columns");
-    var customColumns = new TodoColumn[] { new("pending", "Backlog"), new("progress", "Building"), new("review", "Review"), new("done", "Shipped"), new("archive", "Archived") };
+    var customColumns = new TodoColumn[] { new("intake", "Intake"), new("pending", "Backlog"), new("progress", "Building"), new("review", "Review"), new("done", "Shipped"), new("archive", "Archived") };
     var customized = Require(await service.ConfigureColumns(org, project.Id, first.Id, owner, new(customColumns, defaults.BoardRevision), ct));
     Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new(customColumns, defaults.BoardRevision), ct)).IsSuccess, "Stale column edit rejected");
     Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new([], customized.BoardRevision), ct)).IsSuccess, "Zero columns rejected");
-    Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new([..customColumns, new("sixth", "Sixth")], customized.BoardRevision), ct)).IsSuccess, "Six columns rejected");
     Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new([new("same", "One"), new("same", "Two")], customized.BoardRevision), ct)).IsSuccess, "Duplicate column IDs rejected");
     Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new([new("pending", "   ")], customized.BoardRevision), ct)).IsSuccess, "Blank column name rejected");
     Check(!(await service.ConfigureColumns(org, Guid.NewGuid(), first.Id, owner, new(customColumns, customized.BoardRevision), ct)).IsSuccess, "Cross-project column edit rejected");
@@ -149,7 +148,7 @@ try
     Check(!(await service.ChangeAssignee(org, project.Id, second.Id, task.Id, owner, new(owner), ct)).IsSuccess, "Cross-board multi-assignment rejected");
     db.ChangeTracker.Clear();
     var persisted = Require(await service.Get(org, project.Id, first.Id, owner, ct));
-    Check(persisted.Columns.SequenceEqual(customColumns), "Custom names and order persist after reload");
+    Check(persisted.Columns.SequenceEqual(customColumns), "All six custom columns persist in order after reload");
     Check(persisted.Tasks.Single(t => t.Id == task.Id).AssigneeIds.SequenceEqual(new[] { owner }), "Repeated add is idempotent and persists");
     var unchanged = Require(await service.Get(org, project.Id, second.Id, owner, ct));
     Check(unchanged.Columns.Select(c => c.Name).SequenceEqual(new[] { "Pending", "In progress", "Done" }), "Customizing one TODO leaves the other unchanged");

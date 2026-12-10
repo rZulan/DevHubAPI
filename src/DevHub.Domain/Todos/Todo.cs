@@ -43,9 +43,9 @@ public sealed class Todo : BaseEntity
     public void TouchBoard(DateTimeOffset now) { BoardRevision++; MarkUpdated(now); }
     public void ConfigureColumns(IReadOnlyList<TodoColumn> columns, DateTimeOffset now)
     {
-        if (columns.Count is < 1 or > 5 || columns.Any(c => string.IsNullOrWhiteSpace(c.Id) || c.Id.Length > 20 || string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > 50)
+        if (columns.Count == 0 || columns.Any(c => string.IsNullOrWhiteSpace(c.Id) || c.Id.Length > 20 || string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > 50)
             || columns.Select(c => c.Id).Distinct().Count() != columns.Count)
-            throw new ArgumentException("Use one to five columns with unique IDs and names of at most 50 characters.", nameof(columns));
+            throw new ArgumentException("Use at least one column. IDs must be unique and 1–20 characters. Names must be 1–50 characters.", nameof(columns));
         var previous = Columns;
         var remaining = columns.Select(c => c.Id).ToHashSet();
         foreach (var task in Tasks.Where(t => !remaining.Contains(t.Status)))

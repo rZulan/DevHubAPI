@@ -164,9 +164,9 @@ internal sealed class TodoService(ApplicationDbContext db, IOrganizationReposito
     public async Task<Result<TodoResponse>> ConfigureColumns(Guid organizationId, Guid projectId, Guid todoId, Guid userId, ConfigureTodoColumnsRequest request, CancellationToken ct)
     {
         if (await CheckAccess(organizationId, projectId, userId, true, ct) is { } error) return Result<TodoResponse>.Failure(error);
-        if (request.Columns is null || request.Columns.Count is < 1 or > 5 || request.Columns.Any(c => c is null || string.IsNullOrWhiteSpace(c.Id) || c.Id.Length > 20 || !System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-zA-Z0-9_-]+$") || string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > 50)
+        if (request.Columns is null || request.Columns.Count == 0 || request.Columns.Any(c => c is null || string.IsNullOrWhiteSpace(c.Id) || c.Id.Length > 20 || !System.Text.RegularExpressions.Regex.IsMatch(c.Id, "^[a-zA-Z0-9_-]+$") || string.IsNullOrWhiteSpace(c.Name) || c.Name.Length > 50)
             || request.Columns.Select(c => c.Id).Distinct().Count() != request.Columns.Count)
-            return Result<TodoResponse>.Failure(new Error("Todos.InvalidColumns", "Use one to five columns with unique IDs and names of 1–50 characters.", ErrorType.Validation));
+            return Result<TodoResponse>.Failure(new Error("Todos.InvalidColumns", "Use at least one column. IDs must be unique and contain 1–20 letters, numbers, underscores, or hyphens. Names must be 1–50 characters.", ErrorType.Validation));
         var todo = await db.Set<Todo>().Include(t => t.Tasks).ThenInclude(t => t.Assignees).SingleOrDefaultAsync(t => t.Id == todoId && t.ProjectId == projectId, ct);
         if (todo is null) return Result<TodoResponse>.Failure(Missing);
         if (todo.BoardRevision != request.BoardRevision) return Result<TodoResponse>.Failure(BoardChanged);
@@ -178,14 +178,15 @@ internal sealed class TodoService(ApplicationDbContext db, IOrganizationReposito
         todo.ConfigureColumns(request.Columns, now);
         foreach (var task in todo.Tasks) task.RecordCompletion(finishedTasks.Contains(task.Id), request.Columns[^1].Id, now);
         todo.RecordCompletion(wasFinished, now);
-        if (!previousColumns.SequenceEqual(todo.Columns))
+        var updatedColumns = todo.Columns;
+        if (!previousColumns.SequenceEqual(updatedColumns))
         {
             await activity.Queue(new(organizationId, userId, "todo-updated", todo.Name, todo.Id, todo.Id, projectId), ct);
             await events.Board(organizationId, userId, todo, "columns-changed", ct);
             var oldColumns = previousColumns.Select((column, index) => (column, index)).ToDictionary(entry => entry.column.Id);
-            for (var index = 0; index < todo.Columns.Count; index++)
+            for (var index = 0; index < updatedColumns.Count; index++)
             {
-                var column = todo.Columns[index];
+                var column = updatedColumns[index];
                 if (!oldColumns.Remove(column.Id, out var previous)) await events.Column(organizationId, userId, todo, column, "column-added", ct);
                 else
                 {
@@ -194,10 +195,10 @@ internal sealed class TodoService(ApplicationDbContext db, IOrganizationReposito
                 }
             }
             foreach (var (column, _) in oldColumns.Values) await events.Column(organizationId, userId, todo, column, "column-removed", ct);
-            if (previousColumns[^1].Id != todo.Columns[^1].Id)
+            if (previousColumns[^1].Id != updatedColumns[^1].Id)
             {
                 await events.Column(organizationId, userId, todo, previousColumns[^1], "column-stopped-being-final", ct);
-                await events.Column(organizationId, userId, todo, todo.Columns[^1], "column-became-final", ct);
+                await events.Column(organizationId, userId, todo, updatedColumns[^1], "column-became-final", ct);
             }
             foreach (var task in todo.Tasks)
                 await events.TaskTransition(organizationId, userId, todo, task, previousStatuses[task.Id], finishedTasks.Contains(task.Id), ct);
