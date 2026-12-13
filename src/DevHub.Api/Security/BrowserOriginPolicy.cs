@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Http.Metadata;
+
 namespace DevHub.Api.Security;
 
 /// <summary>CORS alone does not reject credentialed WebSocket handshakes or simple cross-origin writes.</summary>
@@ -55,6 +57,9 @@ public sealed class BrowserRequestSecurityMiddleware(RequestDelegate next)
                 {Status = 403, Title = "Origin not allowed", Detail = "This browser origin cannot perform this request."});
             return;
         }
+        var requestLimit = context.GetEndpoint()?.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+        if (requestLimit is { } limit && context.Request.ContentLength > limit)
+            throw new BadHttpRequestException("Request body exceeds the endpoint size limit.", StatusCodes.Status413PayloadTooLarge);
         await next(context);
     }
 }

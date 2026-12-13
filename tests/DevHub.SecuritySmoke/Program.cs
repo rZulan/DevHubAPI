@@ -130,10 +130,26 @@ try
         System.Text.Json.JsonSerializer.Serialize(new LoginCommand("unused@example.invalid", "normal-password")), System.Text.Encoding.UTF8, "application/json")))
         Check(validLogin.IsSuccessStatusCode, "real MVC login record validation accepts normal credentials");
     var largeBody = "{\"text\":\"" + new string('x', 1_100_000) + "\"}";
-    using (var bounded = await client.PostAsync("/api/budget/default", new StringContent(largeBody, System.Text.Encoding.UTF8, "application/json")))
+    using (var oversizedDefault = new HttpRequestMessage(HttpMethod.Post, "/api/budget/default")
+        {Content = new StringContent(largeBody, System.Text.Encoding.UTF8, "application/json")})
+    {
+        oversizedDefault.Headers.ExpectContinue = true;
+        // The server can close without draining a body rejected at the transport limit.
+        oversizedDefault.Headers.ConnectionClose = true;
+        using var bounded = await client.SendAsync(oversizedDefault);
         Check(bounded.StatusCode == HttpStatusCode.RequestEntityTooLarge, "default API body limit enforced before model binding");
+    }
     using (var document = await client.PostAsync("/api/budget/document", new StringContent(largeBody, System.Text.Encoding.UTF8, "application/json")))
         Check(document.IsSuccessStatusCode, "explicit document body limit overrides the default");
+    var oversizedDocumentBody = new string('x', 2_000_001);
+    using (var oversizedDocument = new HttpRequestMessage(HttpMethod.Post, "/api/budget/document")
+        {Content = new StringContent(oversizedDocumentBody, System.Text.Encoding.UTF8, "application/json")})
+    {
+        oversizedDocument.Headers.ExpectContinue = true;
+        oversizedDocument.Headers.ConnectionClose = true;
+        using var rejected = await client.SendAsync(oversizedDocument);
+        Check(rejected.StatusCode == HttpStatusCode.RequestEntityTooLarge, "explicit document limit returns HTTP 413 above its own allowance");
+    }
 
     var authenticationConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
     {
