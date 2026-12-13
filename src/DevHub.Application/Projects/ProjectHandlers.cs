@@ -421,10 +421,9 @@ internal sealed class ListProjectsQueryHandler(
         ListProjectsQuery request,
         CancellationToken cancellationToken)
     {
-        var organization = await organizationRepository.GetByIdAsync(
-            request.OrganizationId,
-            cancellationToken);
-        if (organization is null || !organization.HasMember(request.RequestingUserId))
+        var organization = await organizationRepository.GetAccessForUserAsync(
+            request.OrganizationId, request.RequestingUserId, cancellationToken);
+        if (organization is null)
         {
             return Result<IReadOnlyList<ProjectResponse>>.Failure(OrganizationErrors.NotFound);
         }

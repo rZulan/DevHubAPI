@@ -96,7 +96,10 @@ internal static class OrganizationMappings
 
     public static OrganizationRoleResponse ToResponse(
         this OrganizationRole role,
-        Organization organization) => new(
+        Organization organization) => role.ToResponse(organization.Members.Count(member =>
+            member.RoleAssignments.Any(assignment => assignment.RoleId == role.Id)));
+
+    public static OrganizationRoleResponse ToResponse(this OrganizationRole role, int memberCount) => new(
         role.Id,
         role.Name,
         role.Color,
@@ -106,8 +109,7 @@ internal static class OrganizationMappings
         role.IsOwnerRole || role.Permissions.Contains(OrganizationPermissions.Administrator)
             ? OrganizationPermissions.All
             : role.Permissions,
-        organization.Members.Count(member =>
-            member.RoleAssignments.Any(assignment => assignment.RoleId == role.Id)));
+        memberCount);
 
     public static OrganizationMemberResponse ToMemberResponse(
         this User user,
@@ -406,6 +408,32 @@ internal sealed class ListOrganizationMembersQueryHandler(IOrganizationRepositor
             users.Where(user => membersById.ContainsKey(user.Id))
                 .Select(user => user.ToMemberResponse(membersById[user.Id])).ToArray());
     }
+}
+
+internal sealed class ListOrganizationMemberPageQueryHandler(IOrganizationRepository organizations)
+    : IRequestHandler<ListOrganizationMemberPageQuery, Result<OrganizationMemberPage>>
+{
+    public async Task<Result<OrganizationMemberPage>> Handle(ListOrganizationMemberPageQuery request,
+        CancellationToken cancellationToken)
+    {
+        var search = request.Search?.Trim() ?? "";
+        if (request.PageSize is < 1 or > 100 || request.Page < 0 ||
+            request.Page > int.MaxValue / request.PageSize || search.Length > 100 || request.UserIds?.Count > 30)
+            return Result<OrganizationMemberPage>.Failure(OrganizationErrors.Invalid(
+                new Dictionary<string, string[]> { ["Page"] = ["Choose a valid member page or search."] }));
+
+        var viewer = await organizations.GetMemberAsync(request.OrganizationId, request.RequestingUserId, cancellationToken);
+        if (viewer is null) return Result<OrganizationMemberPage>.Failure(OrganizationErrors.NotFound);
+        var members = await organizations.ListMemberPageAsync(request.OrganizationId, search,
+            request.RoleId, request.UserIds ?? [], request.Page * request.PageSize, request.PageSize + 1, cancellationToken);
+        return Result<OrganizationMemberPage>.Success(new(members.Take(request.PageSize).Select(Map).ToArray(),
+            members.Count > request.PageSize, Map(viewer)));
+    }
+
+    private static DirectoryMemberResponse Map(OrganizationMember member) => new(member.UserId,
+        member.User.FirstName, member.User.LastName, member.User.Username ?? member.User.Email.Split('@')[0],
+        member.User.AvatarUrl, member.IsOwner, member.RoleAssignments.Select(assignment => assignment.RoleId).ToArray(),
+        member.JoinedAtUtc, member.Nickname);
 }
 
 internal sealed class CreateOrganizationInviteCommandHandler(
@@ -722,16 +750,14 @@ internal sealed class ListOrganizationRolesQueryHandler(IOrganizationRepository 
         ListOrganizationRolesQuery request,
         CancellationToken cancellationToken)
     {
-        var organization = await organizationRepository.GetByIdAsync(
-            request.OrganizationId, cancellationToken);
-        if (organization is null || !organization.HasMember(request.RequestingUserId))
+        if (!await organizationRepository.IsMemberAsync(request.OrganizationId, request.RequestingUserId, cancellationToken))
         {
             return Result<IReadOnlyList<OrganizationRoleResponse>>.Failure(OrganizationErrors.NotFound);
         }
 
+        var roles = await organizationRepository.ListRoleCountsAsync(request.OrganizationId, cancellationToken);
         return Result<IReadOnlyList<OrganizationRoleResponse>>.Success(
-            organization.Roles.OrderBy(role => role.Position)
-                .Select(role => role.ToResponse(organization)).ToArray());
+            roles.Select(item => item.Role.ToResponse(item.Count)).ToArray());
     }
 }
 

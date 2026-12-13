@@ -6,6 +6,7 @@ using DevHub.Domain.Todos;
 using DevHub.Domain.Notifications;
 using DevHub.Application.Notifications;
 using DevHub.Infrastructure.Persistence;
+using DevHub.Infrastructure.Persistence.Repositories;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevHub.Infrastructure.Todos;
@@ -25,11 +26,10 @@ internal sealed class TodoService(ApplicationDbContext db, IOrganizationReposito
     private static readonly Error Forbidden = new("Todos.Forbidden", "You need Manage tasks permission to make this change.", ErrorType.Forbidden);
     private async Task<Error?> CheckAccess(Guid organizationId, Guid projectId, Guid userId, bool write, CancellationToken ct)
     {
-        var organization = await organizations.GetByIdAsync(organizationId, ct);
-        if (organization is null || !organization.HasMember(userId)) return Missing;
-        var project = await db.Projects.SingleOrDefaultAsync(x => x.Id == projectId && x.OrganizationId == organizationId, ct);
-        if (project is null || !(organization.HasPermission(userId, OrganizationPermissions.ViewAllProjects) ||
-            organization.Teams.Any(t => t.Id == project.TeamId && t.HasMember(userId)))) return Missing;
+        var organization = await organizations.GetAccessForUserAsync(organizationId, userId, ct);
+        if (organization is null || !await ProjectRepository.VisibleTo(db, organizationId, userId,
+            organization.HasPermission(userId, OrganizationPermissions.ViewAllProjects)).AnyAsync(project => project.Id == projectId, ct))
+            return Missing;
         return write && !organization.HasPermission(userId, OrganizationPermissions.ManageTasks) ? Forbidden : null;
     }
     private static Error? Validate(object request)

@@ -20,14 +20,13 @@ internal sealed class ProjectRepository(ApplicationDbContext dbContext) : IProje
         Guid userId,
         bool includeAll,
         CancellationToken cancellationToken = default) =>
-        await dbContext.Projects
-            .AsNoTracking()
-            .Where(project =>
-                project.OrganizationId == organizationId &&
-                (includeAll || dbContext.Set<TeamMember>().Any(member =>
-                    member.TeamId == project.TeamId && member.UserId == userId)))
+        await VisibleTo(dbContext, organizationId, userId, includeAll)
             .OrderBy(project => project.Name)
             .ToListAsync(cancellationToken);
+
+    internal static IQueryable<Project> VisibleTo(ApplicationDbContext db, Guid organizationId, Guid userId, bool includeAll) =>
+        db.Projects.AsNoTracking().Where(project => project.OrganizationId == organizationId &&
+            (includeAll || db.Set<TeamMember>().Any(member => member.TeamId == project.TeamId && member.UserId == userId)));
 
     public Task<bool> NameExistsAsync(
         Guid organizationId,

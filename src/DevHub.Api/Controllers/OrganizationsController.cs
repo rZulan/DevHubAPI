@@ -158,6 +158,19 @@ public sealed class OrganizationsController(
         return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
     }
 
+    [HttpGet("{organizationId:guid}/members/page")]
+    [EndpointName("ListOrganizationMemberPage")]
+    [ProducesResponseType<OrganizationMemberPage>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> ListMemberPage(Guid organizationId, CancellationToken cancellationToken,
+        [FromQuery] int page = 0, [FromQuery] int pageSize = 30, [FromQuery] string? search = null,
+        [FromQuery] Guid? roleId = null, [FromQuery] Guid[]? userId = null)
+    {
+        if (!TryGetAuthenticatedUserId(out var viewer)) return InvalidAuthenticatedUser();
+        var result = await sender.Send(new ListOrganizationMemberPageQuery(organizationId, viewer, page, pageSize, search, roleId, userId),
+            cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
     [HttpPut("{organizationId:guid}/members/{memberUserId:guid}")]
     [EndpointName("AddOrganizationMember")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

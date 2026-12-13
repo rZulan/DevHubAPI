@@ -27,6 +27,14 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
         dbContext.Set<OrganizationMember>().AnyAsync(
             member => member.OrganizationId == organizationId && member.UserId == userId, cancellationToken);
 
+    public Task<Organization?> GetAccessForUserAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken = default) =>
+        dbContext.Organizations.AsNoTracking().AsSplitQuery()
+            .Include(organization => organization.Members.Where(member => member.UserId == userId))
+                .ThenInclude(member => member.RoleAssignments)
+            .Include(organization => organization.Roles)
+            .SingleOrDefaultAsync(organization => organization.Id == organizationId &&
+                organization.Members.Any(member => member.UserId == userId), cancellationToken);
+
     public async Task<IReadOnlyList<DevHub.Application.Organizations.OrganizationResponse>> ListSummariesForUserAsync(
         Guid userId, CancellationToken cancellationToken = default) =>
         await dbContext.Organizations.AsNoTracking()
@@ -108,6 +116,43 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
                 member => member.OrganizationId == organizationId && member.UserId == user.Id))
             .OrderBy(user => user.FirstName)
             .ThenBy(user => user.LastName)
+            .ToListAsync(cancellationToken);
+
+    private IQueryable<OrganizationMember> DirectoryMembers(Guid organizationId) =>
+        dbContext.Set<OrganizationMember>().AsNoTracking()
+            .Where(member => member.OrganizationId == organizationId)
+            .Include(member => member.User)
+            .Include(member => member.RoleAssignments);
+
+    public Task<OrganizationMember?> GetMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
+        DirectoryMembers(organizationId).SingleOrDefaultAsync(member => member.UserId == userId, cancellationToken);
+
+    public async Task<IReadOnlyList<OrganizationMember>> ListMemberPageAsync(Guid organizationId, string search,
+        Guid? roleId, IReadOnlyList<Guid> userIds, int offset, int take, CancellationToken cancellationToken)
+    {
+        var members = DirectoryMembers(organizationId);
+        if (roleId is { } role)
+            members = members.Where(member => member.RoleAssignments.Any(assignment => assignment.RoleId == role));
+        if (userIds.Count > 0)
+            members = members.Where(member => userIds.Contains(member.UserId));
+        if (search.Length > 0)
+            members = members.Where(member => (member.Nickname != null && member.Nickname.Contains(search)) ||
+                (member.User.FirstName + " " + member.User.LastName).Contains(search) ||
+                (member.User.Username != null && member.User.Username.Contains(search)));
+
+        return await members
+            .OrderByDescending(member => member.UserId == member.Organization.OwnerUserId)
+            .ThenBy(member => member.Nickname ?? member.User.FirstName + " " + member.User.LastName)
+            .ThenBy(member => member.UserId)
+            .Skip(offset).Take(take).ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<OrganizationRoleCount>> ListRoleCountsAsync(Guid organizationId,
+        CancellationToken cancellationToken) =>
+        await dbContext.Set<OrganizationRole>().AsNoTracking().Where(role => role.OrganizationId == organizationId)
+            .OrderBy(role => role.Position)
+            .Select(role => new OrganizationRoleCount(role, dbContext.OrganizationMemberRoles.Count(
+                assignment => assignment.RoleId == role.Id && assignment.OrganizationId == organizationId)))
             .ToListAsync(cancellationToken);
 
     public Task<bool> NameExistsAsync(

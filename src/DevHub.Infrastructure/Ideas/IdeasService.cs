@@ -5,6 +5,7 @@ using DevHub.Application.Common;
 using DevHub.Application.Ideas;
 using DevHub.Domain.Organizations;
 using DevHub.Infrastructure.Persistence;
+using DevHub.Infrastructure.Persistence.Repositories;
 using DevHub.Infrastructure.ProjectTools;
 using Microsoft.EntityFrameworkCore;
 
@@ -22,11 +23,10 @@ internal sealed class IdeasService(ApplicationDbContext db, IOrganizationReposit
     };
     private async Task<Error?> Access(Guid orgId, Guid projectId, Guid userId, bool write, CancellationToken ct)
     {
-        var org = await organizations.GetByIdAsync(orgId, ct);
-        if (org is null || !org.HasMember(userId)) return Missing;
-        var project = await db.Projects.AsNoTracking().Where(p => p.Id == projectId && p.OrganizationId == orgId)
-            .Select(p => new { p.TeamId }).SingleOrDefaultAsync(ct);
-        if (project is null || !(org.HasPermission(userId, OrganizationPermissions.ViewAllProjects) || org.Teams.Any(t => t.Id == project.TeamId && t.HasMember(userId)))) return Missing;
+        var org = await organizations.GetAccessForUserAsync(orgId, userId, ct);
+        if (org is null || !await ProjectRepository.VisibleTo(db, orgId, userId,
+            org.HasPermission(userId, OrganizationPermissions.ViewAllProjects)).AnyAsync(project => project.Id == projectId, ct))
+            return Missing;
         return write && !org.HasPermission(userId, OrganizationPermissions.EditIdeation)
             ? new Error("Ideas.Forbidden", "You need Edit ideation permission to save this canvas.", ErrorType.Forbidden) : null;
     }

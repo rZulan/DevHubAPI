@@ -44,6 +44,12 @@ public sealed record OrganizationMemberResponse(
     DateTimeOffset JoinedAtUtc,
     string? Nickname);
 
+public sealed record DirectoryMemberResponse(Guid Id, string FirstName, string LastName, string Username,
+    string? AvatarUrl, bool IsOwner, IReadOnlyList<Guid> RoleIds, DateTimeOffset JoinedAtUtc, string? Nickname);
+
+public sealed record OrganizationMemberPage(IReadOnlyList<DirectoryMemberResponse> Items,
+    bool HasMore, DirectoryMemberResponse Viewer);
+
 public sealed record CreateOrganizationCommand(
     Guid RequestingUserId,
     [property: Required, StringLength(150)] string Name,
@@ -84,6 +90,9 @@ public sealed record GetOrganizationQuery(Guid OrganizationId, Guid RequestingUs
 
 public sealed record ListOrganizationMembersQuery(Guid OrganizationId, Guid RequestingUserId)
     : IRequest<Result<IReadOnlyList<OrganizationMemberResponse>>>;
+
+public sealed record ListOrganizationMemberPageQuery(Guid OrganizationId, Guid RequestingUserId,
+    int Page, int PageSize, string? Search, Guid? RoleId, IReadOnlyList<Guid>? UserIds = null) : IRequest<Result<OrganizationMemberPage>>;
 
 public sealed record ListOrganizationRolesQuery(Guid OrganizationId, Guid RequestingUserId)
     : IRequest<Result<IReadOnlyList<OrganizationRoleResponse>>>;
