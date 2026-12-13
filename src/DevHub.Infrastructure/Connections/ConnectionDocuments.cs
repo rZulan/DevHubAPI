@@ -11,7 +11,7 @@ internal static class ConnectionDocuments
 {
     internal static readonly IReadOnlyDictionary<string, string> Tools = new Dictionary<string, string>
     {
-        ["todo"] = "TODOs", ["erd"] = "ERD", ["calendar"] = "Calendar", ["bug-reports"] = "Bug Reports",
+        ["todo"] = "TODOs", ["erd"] = "ERD", ["calendar"] = "Calendar", ["bug-reports"] = "Issue",
         ["sdlc"] = "SDLC Roadmap", ["uml"] = "UML", ["wiki"] = "Project Wiki", ["notes"] = "Notes"
     };
 

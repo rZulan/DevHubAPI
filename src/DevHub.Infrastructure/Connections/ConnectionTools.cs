@@ -63,11 +63,12 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
 
         var reportItems = await db.BugReports.AsNoTracking().Where(report => report.ProjectId == scope.ProjectId)
             .Select(report => new { report.Id, report.Reference, report.Title }).ToArrayAsync(ct);
+        var issueLabel = ConnectionDocuments.Tools["bug-reports"];
         nodes.AddRange(reportItems.Select(report => new ConnectionNode(new("bug-report", report.Id.ToString()),
-            $"{report.Reference} {report.Title}", $"Bug Reports › {report.Reference} {report.Title}")));
+            $"{report.Reference} {report.Title}", $"{issueLabel} › {report.Reference} {report.Title}")));
         var categoryItems = await db.BugCategories.AsNoTracking().Where(category => category.ProjectId == scope.ProjectId)
             .Select(category => new { category.Id, category.Name }).ToArrayAsync(ct);
-        nodes.AddRange(categoryItems.Select(category => new ConnectionNode(new("bug-category", category.Id.ToString()), category.Name, $"Bug Reports › Categories › {category.Name}")));
+        nodes.AddRange(categoryItems.Select(category => new ConnectionNode(new("bug-category", category.Id.ToString()), category.Name, $"{issueLabel} › Categories › {category.Name}")));
         query = query?.Trim();
         return nodes.Where(node => string.IsNullOrEmpty(query) || node.Path.Contains(query, StringComparison.OrdinalIgnoreCase) ||
             node.Reference.Id?.Equals(query, StringComparison.OrdinalIgnoreCase) == true).OrderBy(node => node.Reference.Id is not null)
@@ -99,18 +100,19 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
         }
         if (tool == "bug-reports" && Guid.TryParse(reference.Id, out var itemId) && reference.ParentId is null)
         {
+            var issueLabel = ConnectionDocuments.Tools[tool];
             if (reference.Kind == "bug-report")
             {
                 var report = await db.BugReports.AsNoTracking().Where(item => item.ProjectId == scope.ProjectId && item.Id == itemId)
                     .Select(item => new { item.Reference, item.Title }).SingleOrDefaultAsync(ct);
-                return report is null ? null : new(reference, $"{report.Reference} {report.Title}", $"Bug Reports › {report.Reference} {report.Title}",
+                return report is null ? null : new(reference, $"{report.Reference} {report.Title}", $"{issueLabel} › {report.Reference} {report.Title}",
                     new Dictionary<string, IReadOnlyList<ConnectionOption>> { ["categoryId"] = await CategoryOptions(scope.ProjectId, ct) });
             }
             if (reference.Kind == "bug-category")
             {
                 var name = await db.BugCategories.AsNoTracking().Where(item => item.ProjectId == scope.ProjectId && item.Id == itemId)
                     .Select(item => item.Name).SingleOrDefaultAsync(ct);
-                return name is null ? null : new(reference, name, $"Bug Reports › Categories › {name}");
+                return name is null ? null : new(reference, name, $"{issueLabel} › Categories › {name}");
             }
             return null;
         }

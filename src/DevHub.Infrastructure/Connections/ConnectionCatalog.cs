@@ -163,15 +163,15 @@ internal static class ConnectionCatalog
             [Exists, TitleIs, Choice("kind-is", "Entry kind is", CalendarKind with { Required = true }),
                 Choice("starts-on", "Entry starts on", Field("date", "Date", "date")), Choice("all-day", "Entry is all day")], CalendarActions(false)),
 
-        new("bug-reports", "bug-reports", "Bug Reports", [Choice("report-submitted", "Report submitted", Select("source", "Source", ["public", "team"], false), BugPriority with { Required = false }),
+        new("bug-reports", "bug-reports", ConnectionDocuments.Tools["bug-reports"], [Choice("report-submitted", "Report submitted", Select("source", "Source", ["public", "team"], false), BugPriority with { Required = false }),
                 Choice("category-created", "Category created"), .. ReportEvents, .. CategoryEvents], [Exists], [Choice("create-category", "Create category", Name)]),
-        new("bug-report", "bug-reports", "Bug report", ReportEvents,
+        new("bug-report", "bug-reports", "Issue report", ReportEvents,
             [Exists, Choice("status-is", "Report status is", BugStatus), Choice("priority-is", "Report priority is", BugPriority),
                 Choice("category-is", "Report category is", Category), Choice("source-is", "Report source is", Select("source", "Source", ["public", "team"]))],
             [Choice("set-status", "Set status", BugStatus), Choice("set-priority", "Set priority", BugPriority), Choice("set-category", "Set or clear category", Category),
                 Choice("set-triage-note", "Replace internal note", Field("note", "Internal note", "multiline", false)),
                 Choice("append-triage-note", "Append internal note", Field("note", "Internal note", "multiline"))]),
-        new("bug-category", "bug-reports", "Bug category", CategoryEvents, [Exists, NameIs, Choice("archived", "Category is archived")],
+        new("bug-category", "bug-reports", "Issue category", CategoryEvents, [Exists, NameIs, Choice("archived", "Category is archived")],
             [Rename, Choice("archive", "Archive category"), Choice("restore", "Restore category")]),
 
         new("notes", "notes", "Notes", [.. EventSet("note", "Note", Title, true), .. DetailChoices("sticky-note")], [Exists, Choice("note-exists", "A note with this title exists", Title)],
