@@ -59,11 +59,16 @@ builder.Services.AddSignalR(options =>
     options.AddFilter<RealtimeAbuseFilter>();
 });
 builder.Services.AddSingleton<Microsoft.AspNetCore.SignalR.IUserIdProvider, ChatUserIdProvider>();
+builder.Services.AddSingleton<WorkshopRealtimeDatabase>();
+builder.Services.AddSingleton<SqlWorkshopPresence>();
+builder.Services.AddSingleton<SqlWorkshopLifetimeManager>();
+builder.Services.AddSingleton<HubLifetimeManager<WorkshopHub>>(sp => sp.GetRequiredService<SqlWorkshopLifetimeManager>());
 builder.Services.AddSingleton<WorkshopPresenceTracker>();
 builder.Services.AddSingleton<IdeasSelectionTracker>();
 builder.Services.AddSingleton<WorkshopSubscriptions>();
 builder.Services.AddScoped<WorkshopRealtime>();
 builder.Services.AddHostedService<WorkshopPresenceCleanup>();
+builder.Services.AddHostedService<WorkshopRealtimeReceiver>();
 
 builder.Services.AddOpenApi(options =>
 {

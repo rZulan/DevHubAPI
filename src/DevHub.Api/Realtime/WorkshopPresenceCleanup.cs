@@ -14,17 +14,15 @@ public sealed class WorkshopPresenceCleanup(
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
             {
-                foreach (var result in tracker.ExpireHeartbeats().Where(result => result.IsNowOffline))
+                try
                 {
-                    try
-                    {
+                    foreach (var result in (await tracker.ExpireAsync(stoppingToken)).Where(result => result.IsNowOffline))
                         await hub.Clients.Group(WorkshopHub.GetGroupName(result.OrganizationId)).SendAsync(
                             "MemberOffline", result.UserId.ToString(), result.OrganizationId.ToString(), stoppingToken);
-                    }
-                    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
-                    {
-                        logger.LogWarning(exception, "Unable to broadcast expired workshop presence");
-                    }
+                }
+                catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+                {
+                    logger.LogWarning(exception, "Unable to renew or broadcast expired workshop presence");
                 }
             }
         }

@@ -33,7 +33,7 @@ public sealed class WorkshopHub(
             Context.Abort();
             throw new HubException("You are not a member of this organization.");
         }
-        var result = presenceTracker.Join(organizationId, userId, Context.ConnectionId, status);
+        var result = await presenceTracker.JoinAsync(organizationId, userId, Context.ConnectionId, status, cancellationToken);
         if (result.StatusChanged)
             await Clients.OthersInGroup(groupName).SendAsync("MemberStatusChanged",
                 userId.ToString(), result.Status, organizationId.ToString(), cancellationToken);
@@ -47,7 +47,7 @@ public sealed class WorkshopHub(
         if (!await organizationRepository.IsMemberAsync(organizationId, userId, cancellationToken))
             throw new HubException("You are not a member of this organization.");
 
-        var changedStatus = presenceTracker.SetStatus(organizationId, userId, Context.ConnectionId, status);
+        var changedStatus = await presenceTracker.SetStatusAsync(organizationId, userId, Context.ConnectionId, status, cancellationToken);
         if (changedStatus is not null)
             await Clients.OthersInGroup(GetGroupName(organizationId)).SendAsync("MemberStatusChanged",
                 userId.ToString(), changedStatus, organizationId.ToString(), cancellationToken);
@@ -129,7 +129,7 @@ public sealed class WorkshopHub(
     {
         subscriptions.Remove(Context.ConnectionId);
         await LeaveIdeas();
-        foreach (var result in presenceTracker.Leave(Context.ConnectionId).Where(result => result.IsNowOffline))
+        foreach (var result in (await presenceTracker.LeaveAsync(Context.ConnectionId)).Where(result => result.IsNowOffline))
             await Clients.Group(GetGroupName(result.OrganizationId)).SendAsync(
                 "MemberOffline", result.UserId.ToString(), result.OrganizationId.ToString());
         await base.OnDisconnectedAsync(exception);

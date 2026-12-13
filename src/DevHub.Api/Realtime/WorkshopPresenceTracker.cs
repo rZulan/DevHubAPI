@@ -5,8 +5,35 @@ public sealed record PresenceJoinResult(bool StatusChanged, string Status, IRead
 public sealed record PresenceHeartbeatResult(bool StatusChanged, string Status, IReadOnlyList<WorkshopPresence> Members);
 public sealed record PresenceLeaveResult(Guid OrganizationId, Guid UserId, bool IsNowOffline);
 
-public sealed class WorkshopPresenceTracker(TimeProvider timeProvider)
+public sealed class WorkshopPresenceTracker(TimeProvider timeProvider, SqlWorkshopPresence? shared = null)
 {
+    public Task<PresenceJoinResult> JoinAsync(Guid organizationId, Guid userId, string connectionId, string? status, CancellationToken ct) =>
+        shared?.Update(organizationId, userId, connectionId, status, "join", ct)
+        ?? Task.FromResult(Join(organizationId, userId, connectionId, status));
+
+    public async Task<PresenceHeartbeatResult> HeartbeatAsync(Guid organizationId, Guid userId, string? status, CancellationToken ct)
+    {
+        if (shared is null) return Heartbeat(organizationId, userId, status);
+        var result = await shared.Update(organizationId, userId, "", status, "heartbeat", ct);
+        return new(result.StatusChanged, result.Status, result.Members);
+    }
+
+    public async Task<string?> SetStatusAsync(Guid organizationId, Guid userId, string connectionId, string? status, CancellationToken ct)
+    {
+        if (shared is null) return SetStatus(organizationId, userId, connectionId, status);
+        var result = await shared.Update(organizationId, userId, connectionId, status, "status", ct);
+        return result.StatusChanged ? result.Status : null;
+    }
+
+    public Task<IReadOnlyList<PresenceLeaveResult>> LeaveAsync(string connectionId) =>
+        shared?.Leave(connectionId, CancellationToken.None) ?? Task.FromResult(Leave(connectionId));
+
+    public Task<IReadOnlyList<PresenceLeaveResult>> ExpireAsync(CancellationToken ct) =>
+        shared?.RenewAndExpire(ct) ?? Task.FromResult(ExpireHeartbeats());
+
+    public bool ForgetRevokedMember(Guid organizationId, Guid userId) =>
+        shared is not null || RemoveMember(organizationId, userId); // SQL deletes the member's leases through the foreign key.
+
     private static readonly TimeSpan HeartbeatLifetime = TimeSpan.FromMinutes(2);
     // Fixed shards bound lock overhead and let unrelated organizations progress concurrently.
     private readonly Shard[] _shards = Enumerable.Range(0, 64).Select(_ => new Shard()).ToArray();

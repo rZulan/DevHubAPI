@@ -27,7 +27,7 @@ public sealed class WorkshopPresenceController(
 
         if (!await organizationRepository.IsMemberAsync(organizationId, userId, cancellationToken)) return NotFound();
 
-        var result = presenceTracker.Heartbeat(organizationId, userId, request.Status);
+        var result = await presenceTracker.HeartbeatAsync(organizationId, userId, request.Status, cancellationToken);
         if (result.StatusChanged)
             await hub.Clients.Group(WorkshopHub.GetGroupName(organizationId)).SendAsync(
                 "MemberStatusChanged", userId.ToString(), result.Status, organizationId.ToString(), cancellationToken);

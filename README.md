@@ -59,6 +59,8 @@ dotnet ef database update `
   --startup-project src/DevHub.Api
 ```
 
+Apply `AddWorkshopRealtimeTransport` before restarting the API. API instances in the same deployment must use the same SQL Server database. The Workshop hub delivers presence and project notifications through SQL, and each instance checks access before forwarding project changes to its connected clients. Live presence leases expire if an instance stops renewing them.
+
 Run or restart the API. This launcher stops an existing Zhimera API process from this
 repository before starting the new instance. It refuses to stop unrelated applications
 that happen to use the same ports:

@@ -19,6 +19,8 @@ public sealed class WorkshopSubscriptions
     public void Add(WorkshopSubscription subscription) =>
         _items[(subscription.Context.ConnectionId, subscription.Group)] = subscription;
     public WorkshopSubscription[] ForOrganization(Guid id) => _items.Values.Where(s => s.OrganizationId == id).ToArray();
+    public bool HasSubscriptions(Guid id) => _items.Values.Any(subscription => subscription.OrganizationId == id);
+    public Guid[] Organizations() => _items.Values.Select(subscription => subscription.OrganizationId).Distinct().ToArray();
     public void Remove(string connectionId, string group) => _items.TryRemove((connectionId, group), out _);
     public void Remove(string connectionId)
     {
@@ -35,7 +37,7 @@ public sealed class WorkshopRealtime(
 {
     public async Task RevokeMember(Guid organizationId, Guid userId)
     {
-        if (presence.RemoveMember(organizationId, userId))
+        if (presence.ForgetRevokedMember(organizationId, userId))
             await hub.Clients.Group(WorkshopHub.GetGroupName(organizationId)).SendAsync(
                 "MemberOffline", userId.ToString(), organizationId.ToString());
         await Revalidate(organizationId);
