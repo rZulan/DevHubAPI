@@ -36,17 +36,18 @@ internal sealed class BugReportsService(ApplicationDbContext db, IIdeasService a
     private static string Token() => Convert.ToHexString(RandomNumberGenerator.GetBytes(32)).ToLowerInvariant();
     private static bool ValidStatus(string status) => status is "new" or "triaged" or "in-progress" or "resolved" or "closed";
     private static bool ValidPriority(string priority) => priority is "low" or "medium" or "high" or "critical";
-    private async Task<Error?> Access(BugScope scope, bool write, CancellationToken ct)
+    private async Task<Error?> Access(BugScope scope, CancellationToken ct, string? permission = null)
     {
         if (!await access.CanView(scope.OrganizationId, scope.ProjectId, scope.UserId, ct)) return Missing;
-        if (write && (await organizations.GetByIdAsync(scope.OrganizationId, ct))?.HasPermission(scope.UserId, OrganizationPermissions.ManageBugReports) != true)
-            return new("Bugs.Forbidden", "You need Manage bug reports permission to make this change.", ErrorType.Forbidden);
-        return null;
+        if (permission is null || (await organizations.GetAccessForUserAsync(scope.OrganizationId, scope.UserId, ct))?.HasPermission(scope.UserId, permission) == true)
+            return null;
+        var label = permission == OrganizationPermissions.ManageBugReports ? "Manage issues" : permission;
+        return new("Bugs.Forbidden", $"You need the {label} permission for this action.", ErrorType.Forbidden);
     }
     private Task<List<BugCategoryResponse>> Categories(Guid projectId, CancellationToken ct) => db.BugCategories.AsNoTracking().Where(c => c.ProjectId == projectId).OrderBy(c => c.Name).Select(c => new BugCategoryResponse(c.Id, c.Name, c.Archived)).ToListAsync(ct);
     public async Task<Result<BugInboxResponse>> List(BugScope scope, string? status, Guid? categoryId, string? search, int page, CancellationToken ct)
     {
-        if (await Access(scope, false, ct) is { } error) return Result<BugInboxResponse>.Failure(error);
+        if (await Access(scope, ct) is { } error) return Result<BugInboxResponse>.Failure(error);
         if (page < 0 || page > 10000 || status is not null && !ValidStatus(status) || search?.Length > 200) return Result<BugInboxResponse>.Failure(Invalid("Invalid report filters."));
         var all = db.BugReports.AsNoTracking().Where(r => r.ProjectId == scope.ProjectId);
         var query = all;
@@ -66,13 +67,13 @@ internal sealed class BugReportsService(ApplicationDbContext db, IIdeasService a
         .Select(r => new BugDetail(r.Id, r.Reference, r.Email, r.Title, r.Description, r.Steps, r.Environment, r.Status, r.Priority, r.CategoryId, r.InternalNotes, r.Source, r.CreatedAtUtc, r.UpdatedAtUtc, r.Revision, r.Attachments.Select(a => new BugAttachmentResponse(a.Id, a.FileName, a.ContentType, a.Size)).ToList()));
     public async Task<Result<BugDetail>> Get(BugScope scope, Guid reportId, CancellationToken ct)
     {
-        if (await Access(scope, false, ct) is { } error) return Result<BugDetail>.Failure(error);
+        if (await Access(scope, ct) is { } error) return Result<BugDetail>.Failure(error);
         var report = await Details(scope.ProjectId, reportId).SingleOrDefaultAsync(ct);
         return report is null ? Result<BugDetail>.Failure(Missing) : Result<BugDetail>.Success(report);
     }
     public async Task<Result<BugDetail>> Triage(BugScope scope, Guid reportId, TriageBugRequest request, CancellationToken ct)
     {
-        if (await Access(scope, true, ct) is { } error) return Result<BugDetail>.Failure(error);
+        if (await Access(scope, ct, OrganizationPermissions.ManageBugReports) is { } error) return Result<BugDetail>.Failure(error);
         if (!ValidStatus(request.Status) || !ValidPriority(request.Priority) || request.InternalNotes is null || request.InternalNotes.Length > 10000 || request.Revision < 0 || request.Revision == int.MaxValue) return Result<BugDetail>.Failure(Invalid("Invalid status, priority, or internal notes."));
         var report = await db.BugReports.SingleOrDefaultAsync(r => r.ProjectId == scope.ProjectId && r.Id == reportId, ct);
         if (report is null) return Result<BugDetail>.Failure(Missing);
@@ -103,20 +104,20 @@ internal sealed class BugReportsService(ApplicationDbContext db, IIdeasService a
     }
     public async Task<Result<BugAttachmentDownload>> Download(BugScope scope, Guid reportId, Guid attachmentId, CancellationToken ct)
     {
-        if (await Access(scope, false, ct) is { } error) return Result<BugAttachmentDownload>.Failure(error);
+        if (await Access(scope, ct) is { } error) return Result<BugAttachmentDownload>.Failure(error);
         if (!await db.BugReports.AnyAsync(r => r.ProjectId == scope.ProjectId && r.Id == reportId, ct)) return Result<BugAttachmentDownload>.Failure(Missing);
         var attachment = await db.BugReportAttachments.AsNoTracking().Where(a => a.Id == attachmentId && a.BugReportId == reportId).Select(a => new BugAttachmentDownload(a.FileName, a.ContentType, a.Content)).SingleOrDefaultAsync(ct);
         return attachment is null ? Result<BugAttachmentDownload>.Failure(Missing) : Result<BugAttachmentDownload>.Success(attachment);
     }
     public async Task<Result<BugPortalResponse>> GetPortal(BugScope scope, CancellationToken ct)
     {
-        if (await Access(scope, true, ct) is { } error) return Result<BugPortalResponse>.Failure(error);
+        if (await Access(scope, ct, OrganizationPermissions.ManageIssuePortal) is { } error) return Result<BugPortalResponse>.Failure(error);
         var portal = await db.BugReportPortals.AsNoTracking().SingleOrDefaultAsync(p => p.ProjectId == scope.ProjectId, ct);
         return Result<BugPortalResponse>.Success(portal is null ? new("", false, -1) : new(portal.Token, portal.Enabled, portal.Revision, BugPortalLink.ShortCode(portal.Token)));
     }
     public async Task<Result<BugPortalResponse>> SavePortal(BugScope scope, bool enabled, bool rotate, int revision, CancellationToken ct)
     {
-        if (await Access(scope, true, ct) is { } error) return Result<BugPortalResponse>.Failure(error);
+        if (await Access(scope, ct, OrganizationPermissions.ManageIssuePortal) is { } error) return Result<BugPortalResponse>.Failure(error);
         var portal = await db.BugReportPortals.SingleOrDefaultAsync(p => p.ProjectId == scope.ProjectId, ct);
         if (revision < -1 || revision == int.MaxValue || revision != (portal?.Revision ?? -1)) return Result<BugPortalResponse>.Failure(Conflict);
         var changed = portal is null || portal.Enabled != enabled || rotate;
@@ -128,7 +129,7 @@ internal sealed class BugReportsService(ApplicationDbContext db, IIdeasService a
     }
     public async Task<Result<BugCategoryResponse>> SaveCategory(BugScope scope, Guid? id, string name, bool archived, CancellationToken ct)
     {
-        if (await Access(scope, true, ct) is { } error) return Result<BugCategoryResponse>.Failure(error);
+        if (await Access(scope, ct, OrganizationPermissions.ManageBugReports) is { } error) return Result<BugCategoryResponse>.Failure(error);
         if (string.IsNullOrWhiteSpace(name) || name.Trim().Length > 50) return Result<BugCategoryResponse>.Failure(Invalid("Category names must be 1–50 characters."));
         var category = id is null ? null : await db.BugCategories.SingleOrDefaultAsync(c => c.ProjectId == scope.ProjectId && c.Id == id, ct);
         if (id is not null && category is null) return Result<BugCategoryResponse>.Failure(Missing);
@@ -175,7 +176,7 @@ internal sealed class BugReportsService(ApplicationDbContext db, IIdeasService a
     public Task<Result<BugReceipt>> SubmitTeam(BugScope scope, SubmitBugRequest request, CancellationToken ct) => Submit(scope, null, request, ct);
     private async Task<Result<BugReceipt>> Submit(BugScope? scope, string? token, SubmitBugRequest request, CancellationToken ct)
     {
-        if (scope is not null && await Access(scope, true, ct) is { } accessError) return Result<BugReceipt>.Failure(accessError);
+        if (scope is not null && await Access(scope, ct, OrganizationPermissions.ReportIssues) is { } accessError) return Result<BugReceipt>.Failure(accessError);
         var lookupToken = token is null ? null : BugPortalLink.LookupToken(token);
         if (scope is null && lookupToken is null) return Result<BugReceipt>.Failure(Missing);
         if (request.SubmissionId == Guid.Empty || string.IsNullOrWhiteSpace(request.Email) || request.Email.Length > 254 || !MailAddress.TryCreate(request.Email.Trim(), out var mail) || mail.Address != request.Email.Trim()

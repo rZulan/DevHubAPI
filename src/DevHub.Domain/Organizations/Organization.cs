@@ -33,6 +33,8 @@ public sealed class Organization : BaseEntity
     public string? DashboardLayoutJson { get; private set; }
     public DateTimeOffset? DashboardPublishedAtUtc { get; private set; }
     public int? DashboardWidgetGap { get; private set; }
+    public bool TodoCalendarEnabledByDefault { get; private set; } = true;
+    public bool SdlcTodoEnabledByDefault { get; private set; } = true;
     public IReadOnlyCollection<OrganizationMember> Members => _members;
     public IReadOnlyCollection<OrganizationRole> Roles => _roles;
     public IReadOnlyCollection<Team> Teams => _teams;

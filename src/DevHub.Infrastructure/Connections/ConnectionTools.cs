@@ -30,7 +30,8 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
     {
         var permission = Tool(targetKind) switch
         {
-            "todo" or "calendar" => OrganizationPermissions.ManageTasks,
+            "todo" => OrganizationPermissions.ManageTasks,
+            "calendar" => OrganizationPermissions.ManageCalendar,
             "erd" => OrganizationPermissions.EditErd,
             "bug-reports" => OrganizationPermissions.ManageBugReports,
             "uml" => OrganizationPermissions.EditUmlDiagrams,

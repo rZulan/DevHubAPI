@@ -26,6 +26,8 @@ internal sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organ
         builder.Property(organization => organization.AvatarUrl).HasMaxLength(DevHub.Domain.Common.AvatarImage.MaxLength);
         builder.Property(organization => organization.DashboardLayoutJson);
         builder.Property(organization => organization.DashboardPublishedAtUtc);
+        builder.Property(organization => organization.TodoCalendarEnabledByDefault).HasDefaultValue(true);
+        builder.Property(organization => organization.SdlcTodoEnabledByDefault).HasDefaultValue(true);
         builder.Property(organization => organization.CreatedAtUtc).IsRequired();
         builder.Property(organization => organization.UpdatedAtUtc);
 

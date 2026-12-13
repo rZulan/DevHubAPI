@@ -30,7 +30,7 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
             "uml" => OrganizationPermissions.EditUmlDiagrams,
             "notes" => OrganizationPermissions.ManageNotes,
             "wiki" => OrganizationPermissions.ManageWiki,
-            "calendar" => OrganizationPermissions.ManageTasks,
+            "calendar" => OrganizationPermissions.ManageCalendar,
             _ => OrganizationPermissions.ManageRoadmap
         };
         if (organization is null || !organization.HasPermission(userId, permission))
@@ -87,7 +87,9 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
         var organization = await organizations.GetByIdAsync(organizationId, ct);
         if (organization?.HasPermission(userId, OrganizationPermissions.ManageRoadmap) != true)
             return Result<ToolDocumentResponse>.Failure(new("Tools.Forbidden", "You need Manage roadmap permission to initialize this roadmap.", ErrorType.Forbidden));
-        if (request.ConnectToTodo && !organization.HasPermission(userId, OrganizationPermissions.ManageTasks))
+        var canManageTasks = organization.HasPermission(userId, OrganizationPermissions.ManageTasks);
+        var connectToTodo = request.ConnectToTodo ?? organization.SdlcTodoEnabledByDefault;
+        if (connectToTodo && !canManageTasks)
             return Result<ToolDocumentResponse>.Failure(new("Tools.Forbidden", "You need Manage tasks permission to connect this roadmap to To-do.", ErrorType.Forbidden));
         if (request.Revision is < 0 or int.MaxValue || request.Model is not ("waterfall" or "v-model" or "agile" or "iterative"))
             return Result<ToolDocumentResponse>.Failure(new("Tools.Invalid", "Choose a supported SDLC model and a valid revision.", ErrorType.Validation));
@@ -102,7 +104,7 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
             notes = new Dictionary<string, string>(),
             creatorId = userId,
             roadmapId = Guid.NewGuid(),
-            connectToTodo = request.ConnectToTodo
+            connectToTodo
         })!.AsObject();
         if (request.Deliverables is { } deliverables)
             roadmap["work"] = JsonSerializer.SerializeToNode(deliverables.ToDictionary(phase => phase.Key,

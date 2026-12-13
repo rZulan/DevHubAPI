@@ -15,6 +15,8 @@ public sealed record SaveOrganizationRequest(
 
 public sealed record SaveAvatarRequest([DevHub.Application.Common.AvatarImage] string? AvatarUrl);
 
+public sealed record UpdateOrganizationConnectionDefaultsRequest(bool? TodoCalendarEnabled, bool? SdlcTodoEnabled);
+
 public sealed record SaveOrganizationRoleRequest(
     [Required, StringLength(100)] string Name,
     [Required, StringLength(20)] string Color,
@@ -124,6 +126,20 @@ public sealed class OrganizationsController(
         var result = await sender.Send(new SetOrganizationAvatarCommand(organizationId, userId, request.AvatarUrl), cancellationToken);
         if (result.IsSuccess) await realtime.Changed(organizationId);
         return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
+    [HttpPatch("{organizationId:guid}/connection-defaults")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("workshop-save")]
+    [EndpointName("UpdateOrganizationConnectionDefaults")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    public async Task<IActionResult> UpdateConnectionDefaults(Guid organizationId, [FromBody] UpdateOrganizationConnectionDefaultsRequest request, CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await sender.Send(new UpdateOrganizationConnectionDefaultsCommand(
+            organizationId, userId, request.TodoCalendarEnabled, request.SdlcTodoEnabled), cancellationToken);
+        if (!result.IsSuccess) return Failure(result.Error!);
+        await realtime.Changed(organizationId);
+        return NoContent();
     }
 
     [HttpDelete("{organizationId:guid}")]

@@ -35,7 +35,9 @@ internal static class OrganizationPermissionPersistenceChecks
         await db.SaveChangesAsync();
 
         var connections = services.GetRequiredService<IProjectConnections>();
-        Check((await connections.SetTodoCalendarEnabled(new(project.OrganizationId, project.Id, user.Id), false, default)).Error?.Type == ErrorType.Forbidden,
+        var connectionTools = services.GetRequiredService<IConnectionTools>();
+        var scope = new ConnectionScope(project.OrganizationId, project.Id, user.Id);
+        Check((await connections.SetTodoCalendarEnabled(scope, false, default)).Error?.Type == ErrorType.Forbidden,
             "Project members need Manage connections permission to remove the default connection");
 
         Check(await db.OrganizationRoles.AsNoTracking().AnyAsync(saved => saved.Id == role.Id), "New custom roles are inserted through the organization graph");
@@ -50,7 +52,7 @@ internal static class OrganizationPermissionPersistenceChecks
 
         var permissions = new Dictionary<string, string>
         {
-            ["calendar"] = OrganizationPermissions.ManageTasks,
+            ["calendar"] = OrganizationPermissions.ManageCalendar,
             ["erd"] = OrganizationPermissions.EditErd,
             ["uml"] = OrganizationPermissions.EditUmlDiagrams,
             ["notes"] = OrganizationPermissions.ManageNotes,
@@ -72,6 +74,15 @@ internal static class OrganizationPermissionPersistenceChecks
                     $"{permission} {(permissions[tool] == permission ? "permits" : "does not permit")} {tool} writes through SQL");
             }
         }
+        role.Update(role.Name, role.Color, role.Position, [OrganizationPermissions.ManageCalendar], now);
+        await db.SaveChangesAsync();
+        Check(await connectionTools.CanManage(scope, "calendar-entry", default) && !await connectionTools.CanManage(scope, "todo-task", default),
+            "Calendar-only grants manage calendar automation targets without granting task targets");
+        role.Update(role.Name, role.Color, role.Position, [OrganizationPermissions.ManageTasks], now);
+        await db.SaveChangesAsync();
+        Check(await connectionTools.CanManage(scope, "todo-task", default) && !await connectionTools.CanManage(scope, "calendar-entry", default),
+            "New task-only grants manage task automation targets without granting calendar targets");
+        role.Update(role.Name, role.Color, role.Position, [OrganizationPermissions.ManageRoadmap], now);
         team.RemoveMember(user.Id);
         await db.SaveChangesAsync();
         Check((await service.Get(project.OrganizationId, project.Id, user.Id, "sdlc", default)).Error?.Type == ErrorType.NotFound,

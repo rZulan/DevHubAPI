@@ -17,7 +17,7 @@ namespace DevHub.Infrastructure.Persistence.Migrations
         // If you encounter a merge conflict in the line below, it means you need to
         // discard one of the migration branches and recreate its migrations on top of
         // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-        public override string LastMigrationId => "20261209082416_ExpandDiscoveryProfileBio";
+        public override string LastMigrationId => "20261212170000_BackfillWorkshopPermissions";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -383,6 +383,16 @@ namespace DevHub.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("OwnerUserId")
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("SdlcTodoEnabledByDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
+
+                    b.Property<bool>("TodoCalendarEnabledByDefault")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(true);
 
                     b.Property<DateTimeOffset?>("UpdatedAtUtc")
                         .HasColumnType("datetimeoffset");

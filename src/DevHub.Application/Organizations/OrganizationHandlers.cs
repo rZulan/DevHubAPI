@@ -90,7 +90,10 @@ internal static class OrganizationMappings
         organization.UpdatedAtUtc,
         organization.Members.Count,
         organization.Teams.Count,
-        organization.AvatarUrl);
+        organization.AvatarUrl)
+    {
+        ConnectionDefaults = new(organization.TodoCalendarEnabledByDefault, organization.SdlcTodoEnabledByDefault)
+    };
 
     public static UserResponse ToResponse(this User user) => user.ToUserResponse();
 
@@ -230,6 +233,27 @@ internal sealed class UpdateOrganizationCommandHandler(
         }
 
         return Result<OrganizationResponse>.Success(organization.ToResponse());
+    }
+}
+
+internal sealed class UpdateOrganizationConnectionDefaultsCommandHandler(
+    IOrganizationRepository organizationRepository,
+    TimeProvider timeProvider)
+    : IRequestHandler<UpdateOrganizationConnectionDefaultsCommand, Result<Unit>>
+{
+    public async Task<Result<Unit>> Handle(UpdateOrganizationConnectionDefaultsCommand request, CancellationToken cancellationToken)
+    {
+        var organization = await organizationRepository.GetAccessForUserAsync(request.OrganizationId, request.RequestingUserId, cancellationToken);
+        if (organization is null)
+            return Result<Unit>.Failure(OrganizationErrors.NotFound);
+        if (!organization.HasPermission(request.RequestingUserId, OrganizationPermissions.ManageConnectionDefaults))
+            return Result<Unit>.Failure(OrganizationErrors.PermissionRequired);
+        if (request.TodoCalendarEnabled is null && request.SdlcTodoEnabled is null)
+            return Result<Unit>.Failure(new("Organizations.NoConnectionDefaults", "Provide at least one connection default to update.", ErrorType.Validation));
+
+        var updated = await organizationRepository.UpdateConnectionDefaultsAsync(
+            organization.Id, request.TodoCalendarEnabled, request.SdlcTodoEnabled, timeProvider.GetUtcNow(), cancellationToken);
+        return updated ? Result<Unit>.Success(Unit.Value) : Result<Unit>.Failure(OrganizationErrors.NotFound);
     }
 }
 

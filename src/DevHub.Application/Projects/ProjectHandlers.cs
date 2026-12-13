@@ -211,7 +211,8 @@ internal sealed class CreateProjectCommandHandler(
             request.Environments,
             request.StartDate,
             request.TargetDate,
-            timeProvider.GetUtcNow());
+            timeProvider.GetUtcNow(),
+            organization.TodoCalendarEnabledByDefault);
         if (request.GitHubRepositories is {Count: > 0})
         {
             var links = await github.Resolve(request.RequestingUserId, request.GitHubRepositories, [], cancellationToken);

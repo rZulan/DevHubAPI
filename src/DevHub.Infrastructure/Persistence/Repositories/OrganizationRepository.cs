@@ -42,7 +42,11 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
             .OrderBy(organization => organization.Name)
             .Select(organization => new DevHub.Application.Organizations.OrganizationResponse(
                 organization.Id, organization.OwnerUserId, organization.Name, organization.Description,
-                organization.CreatedAtUtc, organization.UpdatedAtUtc, organization.Members.Count, organization.Teams.Count, organization.AvatarUrl))
+                organization.CreatedAtUtc, organization.UpdatedAtUtc, organization.Members.Count, organization.Teams.Count, organization.AvatarUrl)
+            {
+                ConnectionDefaults = new DevHub.Application.Organizations.OrganizationConnectionDefaults(
+                    organization.TodoCalendarEnabledByDefault, organization.SdlcTodoEnabledByDefault)
+            })
             .ToListAsync(cancellationToken);
 
     public Task<Organization?> GetByIdAsync(
@@ -56,6 +60,16 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
             .Include(organization => organization.Teams)
                 .ThenInclude(team => team.Members)
             .SingleOrDefaultAsync(organization => organization.Id == id, cancellationToken);
+
+    public async Task<bool> UpdateConnectionDefaultsAsync(Guid organizationId, bool? todoCalendarEnabled, bool? sdlcTodoEnabled,
+        DateTimeOffset updatedAtUtc, CancellationToken cancellationToken) =>
+        await dbContext.Organizations.Where(organization => organization.Id == organizationId)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(organization => organization.TodoCalendarEnabledByDefault,
+                    organization => todoCalendarEnabled ?? organization.TodoCalendarEnabledByDefault)
+                .SetProperty(organization => organization.SdlcTodoEnabledByDefault,
+                    organization => sdlcTodoEnabled ?? organization.SdlcTodoEnabledByDefault)
+                .SetProperty(organization => organization.UpdatedAtUtc, updatedAtUtc), cancellationToken) > 0;
 
     public Task<OrganizationRoleMoveOutcome> MoveRoleAsync(Guid organizationId, Guid requestingUserId, Guid roleId, int direction, Guid? targetRoleId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
         dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>

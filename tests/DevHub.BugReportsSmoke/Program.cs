@@ -126,13 +126,26 @@ await using (var grant = app.Services.CreateAsyncScope())
     var role = organization.AddRole("Bug triage", "#38bdf8", [OrganizationPermissions.ManageBugReports], DateTimeOffset.UtcNow);
     organization.AssignRole(viewer, role.Id, DateTimeOffset.UtcNow); await db.SaveChangesAsync();
 }
-Check((await Send(HttpMethod.Get, path + "/portal", user: viewer)).IsSuccessStatusCode, "Manage bug reports can be granted without Administrator");
+Check((await Send(HttpMethod.Get, path + "/portal", user: viewer)).StatusCode == HttpStatusCode.Forbidden,
+    "A triage grant does not expose the public reporting link");
 var updated = await Read<BugDetail>(await Send(HttpMethod.Put, path + $"/{report.Id}", triage, owner));
 Check(updated.Status == "in-progress" && updated.Revision == 1 && updated.InternalNotes == triage.InternalNotes, "Triage status, priority and private notes persist");
 Check((await Send(HttpMethod.Put, path + $"/{report.Id}", triage, owner)).StatusCode == HttpStatusCode.Conflict, "Stale triage changes cannot overwrite another session");
 Check((await Read<BugInboxResponse>(await Send(HttpMethod.Get, path + $"?status=in-progress&categoryId={category.Id}&search=Save", user: viewer))).Total == 1, "Category, status, and search filters work through SQL");
 var independentGrant = await Read<BugDetail>(await Send(HttpMethod.Put, path + $"/{report.Id}", triage with {Revision = updated.Revision, Status = "triaged"}, viewer));
 Check(independentGrant.Status == "triaged", "The dedicated bug permission allows triage changes");
+await using (var grant = app.Services.CreateAsyncScope())
+{
+    var db = grant.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    var organization = (await grant.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync(orgId))!;
+    var role = organization.Roles.Single(role => role.Name == "Bug triage");
+    role.Update(role.Name, role.Color, role.Position, [OrganizationPermissions.ManageIssuePortal], DateTimeOffset.UtcNow);
+    await db.SaveChangesAsync();
+}
+Check((await Send(HttpMethod.Get, path + "/portal", user: viewer)).IsSuccessStatusCode,
+    "The portal permission can be granted independently");
+Check((await Send(HttpMethod.Put, path + $"/{report.Id}", triage with {Revision = independentGrant.Revision}, viewer)).StatusCode == HttpStatusCode.Forbidden,
+    "Portal editors cannot triage issues without permission");
 category = await Read<BugCategoryResponse>(await Send(HttpMethod.Put, path + $"/categories/{category.Id}", new {name = "User interface", archived = true}, owner));
 var archivedForm = await Read<PublicBugFormResponse>(await Send(HttpMethod.Get, publicPath));
 Check(archivedForm.Categories.Count == 0, "Archived categories hidden from public submissions");

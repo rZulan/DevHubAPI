@@ -102,7 +102,8 @@ public sealed class Project : BaseEntity
         IEnumerable<string> environments,
         DateOnly? startDate,
         DateOnly? targetDate,
-        DateTimeOffset createdAtUtc) =>
+        DateTimeOffset createdAtUtc,
+        bool todoCalendarEnabled = true) =>
         new(
             Guid.NewGuid(),
             organizationId,
@@ -121,7 +122,10 @@ public sealed class Project : BaseEntity
             environments,
             startDate,
             targetDate,
-            createdAtUtc);
+            createdAtUtc)
+        {
+            TodoCalendarEnabled = todoCalendarEnabled
+        };
 
     public void Update(
         Guid teamId,

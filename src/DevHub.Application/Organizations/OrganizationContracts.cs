@@ -14,7 +14,18 @@ public sealed record OrganizationResponse(
     DateTimeOffset? UpdatedAtUtc,
     int MemberCount,
     int TeamCount,
-    string? AvatarUrl = null);
+    string? AvatarUrl = null)
+{
+    public OrganizationConnectionDefaults ConnectionDefaults { get; init; } = new(true, true);
+}
+
+public sealed record OrganizationConnectionDefaults(bool TodoCalendarEnabled, bool SdlcTodoEnabled);
+
+public sealed record UpdateOrganizationConnectionDefaultsCommand(
+    Guid OrganizationId,
+    Guid RequestingUserId,
+    bool? TodoCalendarEnabled,
+    bool? SdlcTodoEnabled) : IRequest<Result<Unit>>;
 
 public sealed record SetOrganizationAvatarCommand(Guid OrganizationId, Guid RequestingUserId, [property: AvatarImage] string? AvatarUrl)
     : IRequest<Result<OrganizationResponse>>;
