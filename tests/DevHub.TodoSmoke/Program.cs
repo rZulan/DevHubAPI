@@ -18,6 +18,8 @@ var configuration = new ConfigurationBuilder()
     .AddEnvironmentVariables().Build();
 var services = new ServiceCollection();
 await using var isolatedDatabase = args.Contains("--isolated") ? new IsolatedSmokeDatabase(configuration) : null;
+// WorkshopLimitsSmoke exercises the real budget. This suite creates enough data to exercise paging.
+configuration["Security:Workshop:CreatesPerMinute"] = "200";
 services.AddLogging();
 services.AddInfrastructure(configuration);
 // Rollback-based checks use one explicit transaction, without retrying it piecemeal.

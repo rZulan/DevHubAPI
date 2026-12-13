@@ -22,7 +22,9 @@ internal sealed class IsolatedSmokeDatabase : IAsyncDisposable
         connectionString = builder.ConnectionString;
         configuration["ConnectionStrings:DefaultConnection"] = connectionString;
     }
-    public async Task Seed(ApplicationDbContext db, string? legacyMigration = null, Func<ApplicationDbContext, Guid, Task>? verifyMigration = null)
+    public async Task Seed(ApplicationDbContext db, string? legacyMigration = null,
+        Func<ApplicationDbContext, Guid, Task>? verifyMigration = null,
+        Func<ApplicationDbContext, Guid, Task>? prepareLegacyData = null)
     {
         if (legacyMigration is null) await db.Database.EnsureCreatedAsync();
         else await db.GetService<IMigrator>().MigrateAsync();
@@ -36,6 +38,11 @@ internal sealed class IsolatedSmokeDatabase : IAsyncDisposable
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
         // Seed with the current entity model (including newer columns), then test the historical upgrade.
+        if (prepareLegacyData is not null)
+        {
+            await prepareLegacyData(db, organization.Id);
+            db.ChangeTracker.Clear();
+        }
         if (legacyMigration is not null) await db.GetService<IMigrator>().MigrateAsync(legacyMigration);
         if (verifyMigration is not null) await verifyMigration(db, project.Id);
     }

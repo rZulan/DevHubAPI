@@ -25,7 +25,8 @@ var configuration = new ConfigurationBuilder().SetBasePath(Path.GetFullPath("src
 await using var isolated = new IsolatedSmokeDatabase(configuration);
 // Exercise delivery/pagination independently of the quota-boundary suite.
 configuration["Security:Workshop:NotificationsPerMinute"] = "200";
-var services = new ServiceCollection(); services.AddLogging(); services.AddApplication(); services.AddInfrastructure(configuration);
+var services = new ServiceCollection(); services.AddLogging(); services.AddSingleton<IConfiguration>(configuration);
+services.AddApplication(); services.AddInfrastructure(configuration);
 await using var provider = services.BuildServiceProvider();
 await using var scope = provider.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

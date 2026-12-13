@@ -26,36 +26,42 @@ void Check(bool condition, string label) {if (!condition) throw new Exception(la
 await using (var seed = provider.CreateAsyncScope())
 {
     var db = seed.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-    await isolated.Seed(db, "20261029054418_AddOrganizationAndTeamAvatars", async (context, _) =>
+    var now = DateTimeOffset.UtcNow;
+    Guid ownerRoleId = default;
+    await isolated.Seed(db, "20261029054418_AddOrganizationAndTeamAvatars",
+        prepareLegacyData: async (context, id) =>
     {
-        var organization = (await seed.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync((await db.Organizations.SingleAsync()).Id))!;
+        var organization = (await seed.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync(id))!;
         organizationId = organization.Id; ownerId = organization.OwnerUserId;
-        var now = DateTimeOffset.UtcNow;
         var target = User.Create("next@example.test", "next_owner", "Next", "Owner", "test-only", now);
         var admin = User.Create("admin@example.test", "ownership_admin", "Admin", "Member", "test-only", now);
-        targetId = target.Id; administratorId = admin.Id; db.Users.AddRange(target, admin);
+        targetId = target.Id; administratorId = admin.Id; context.Users.AddRange(target, admin);
         organization.AddMember(targetId, now); organization.AddMember(administratorId, now);
         var adminRole = organization.AddRole("Administrator", "#abcdef", [OrganizationPermissions.Administrator], now);
         var retained = organization.AddRole("Reporter", "#aabbcc", [OrganizationPermissions.ManageBugReports], now);
         organization.AssignRole(administratorId, adminRole.Id, now); organization.AssignRole(ownerId, retained.Id, now);
-        var ownerRole = organization.Roles.Single(role => role.IsOwnerRole);
-        Check(!organization.AssignRole(targetId, ownerRole.Id, now), "ordinary role assignment cannot create another owner");
+        ownerRoleId = organization.Roles.Single(role => role.IsOwnerRole).Id;
+        Check(!organization.AssignRole(targetId, ownerRoleId, now), "ordinary role assignment cannot create another owner");
         Check(!organization.TransferOwnership(administratorId, targetId, now) && !organization.TransferOwnership(ownerId, ownerId, now) && !organization.TransferOwnership(ownerId, Guid.NewGuid(), now), "domain rejects nonowner, self and nonmember transfers");
         Check(!organization.RemoveMember(ownerId, now), "the sole owner cannot leave or be removed");
-        await db.SaveChangesAsync();
-        await db.Database.ExecuteSqlAsync($"UPDATE OrganizationMembers SET IsOwner = 1 WHERE OrganizationId = {organizationId} AND UserId = {targetId}");
-        await db.Database.ExecuteSqlAsync($"INSERT INTO OrganizationMemberRoles (OrganizationId, UserId, RoleId, AssignedAtUtc) VALUES ({organizationId}, {targetId}, {ownerRole.Id}, {now})");
-        db.ChangeTracker.Clear();
-        var malformed = (await seed.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync(organizationId))!;
-        Check(!malformed.IsOwner(targetId) && !malformed.HasPermission(targetId, OrganizationPermissions.Administrator), "stale owner flags and role assignments do not grant ownership authority");
-        db.ChangeTracker.Clear();
-        await db.GetService<IMigrator>().MigrateAsync();
-        Check(await db.Set<OrganizationMember>().CountAsync(member => member.OrganizationId == organizationId && member.IsOwner) == 1, "migration removes duplicate owner flags");
-        Check(await db.OrganizationMemberRoles.CountAsync(assignment => assignment.OrganizationId == organizationId && assignment.RoleId == ownerRole.Id) == 1, "migration removes duplicate owner-role assignments");
-        Check((await db.Organizations.AsNoTracking().SingleAsync()).OwnerUserId == ownerId, "migration preserves the recorded owner");
+        await context.SaveChangesAsync();
+    },
+        verifyMigration: async (context, _) =>
+    {
+        // The current entity model has columns absent from the historical schema.
+        Check(await context.Database.ExecuteSqlAsync($"UPDATE OrganizationMembers SET IsOwner = 1 WHERE OrganizationId = {organizationId} AND UserId = {targetId}") == 1,
+            "historical schema accepts a duplicate owner flag");
+        await context.Database.ExecuteSqlAsync($"INSERT INTO OrganizationMemberRoles (OrganizationId, UserId, RoleId, AssignedAtUtc) VALUES ({organizationId}, {targetId}, {ownerRoleId}, {now})");
+        await context.GetService<IMigrator>().MigrateAsync();
+        Check(await context.Set<OrganizationMember>().CountAsync(member => member.OrganizationId == organizationId && member.IsOwner) == 1, "migration removes duplicate owner flags");
+        Check(await context.OrganizationMemberRoles.CountAsync(assignment => assignment.OrganizationId == organizationId && assignment.RoleId == ownerRoleId) == 1, "migration removes duplicate owner-role assignments");
+        Check((await context.Organizations.AsNoTracking().SingleAsync()).OwnerUserId == ownerId, "migration preserves the recorded owner");
+        var upgraded = (await seed.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync(organizationId))!;
+        Check(!upgraded.IsOwner(targetId) && !upgraded.HasPermission(targetId, OrganizationPermissions.Administrator), "upgrade does not grant ownership authority to the former duplicate");
+        context.ChangeTracker.Clear();
         try
         {
-            await db.Database.ExecuteSqlAsync($"UPDATE OrganizationMembers SET IsOwner = 1 WHERE OrganizationId = {organizationId} AND UserId = {targetId}");
+            await context.Database.ExecuteSqlAsync($"UPDATE OrganizationMembers SET IsOwner = 1 WHERE OrganizationId = {organizationId} AND UserId = {targetId}");
             throw new Exception("Duplicate owner accepted by database");
         }
         catch (SqlException error) when (error.Number is 2601 or 2627) {Console.WriteLine("PASS ownership: database prevents a second owner");}
