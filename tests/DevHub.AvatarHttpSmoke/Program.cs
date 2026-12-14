@@ -7,11 +7,15 @@ using DevHub.Api.Controllers;
 using DevHub.Api.Realtime;
 using DevHub.Application;
 using DevHub.Application.Abstractions.Persistence;
+using DevHub.Application.Authentication.ExternalAuthentication;
 using DevHub.Application.Organizations;
 using DevHub.Application.Teams;
+using DevHub.Application.Users;
+using DevHub.Domain.Authentication;
 using DevHub.Domain.Users;
 using DevHub.Infrastructure;
 using DevHub.Infrastructure.Persistence;
+using MediatR;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -41,13 +45,17 @@ app.Use(async (context, next) =>
     await next();
 });
 app.UseAuthorization(); app.MapControllers();
+const string linkedAvatar = "https://avatars.example.test/leader.png";
 Guid organizationId, teamId, owner, leader;
 await using (var scope = app.Services.CreateAsyncScope())
 {
-    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>(); await isolated.Seed(db);
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await db.Database.MigrateAsync();
+    await isolated.Seed(db);
     var organization = (await scope.ServiceProvider.GetRequiredService<IOrganizationRepository>().GetByIdAsync((await db.Organizations.SingleAsync()).Id))!;
     organizationId = organization.Id; owner = organization.OwnerUserId;
     var member = User.Create("leader@example.test", "avatar_leader", "Avatar", "Leader", "test-only", DateTimeOffset.UtcNow); leader = member.Id;
+    member.AddExternalAccount(ExternalAccount.Create(leader, "github", "avatar-leader", null, null, linkedAvatar, DateTimeOffset.UtcNow));
     db.Users.Add(member); organization.AddMember(leader, DateTimeOffset.UtcNow);
     var team = organization.Teams.Single(); teamId = team.Id;
     team.Update(team.Name, team.Description, leader, DateTimeOffset.UtcNow); await db.SaveChangesAsync();
@@ -56,6 +64,7 @@ await app.StartAsync();
 using var client = new HttpClient {BaseAddress = new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())};
 var organizationPath = $"/api/organizations/{organizationId}/avatar";
 var teamPath = $"/api/organizations/{organizationId}/teams/{teamId}/avatar";
+const string profileAvatarPath = "/api/users/me/avatar";
 const string png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j1ioAAAAASUVORK5CYII=";
 async Task<HttpResponseMessage> Save(string path, string? avatar, Guid? user)
 {
@@ -69,6 +78,37 @@ async Task<T> Read<T>(HttpResponseMessage response)
     if (response.StatusCode != HttpStatusCode.OK) throw new Exception($"Expected 200, received {(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
     return (await response.Content.ReadFromJsonAsync<T>())!;
 }
+async Task<T> Get<T>(string path, Guid user)
+{
+    using var request = new HttpRequestMessage(HttpMethod.Get, path);
+    request.Headers.Add("X-Test-User", user.ToString());
+    using var response = await client.SendAsync(request);
+    return await Read<T>(response);
+}
+var memberPagePath = $"/api/organizations/{organizationId}/members/page";
+var page = await Get<OrganizationMemberPage>(memberPagePath, leader);
+Check(page.Items.Single(member => member.Id == leader).AvatarUrl == linkedAvatar, "member pages include linked account avatars");
+Check(page.Viewer.AvatarUrl == linkedAvatar, "the directory viewer includes the linked account avatar");
+Check(page.Items.Single(member => member.Id == owner).AvatarUrl is null, "members without an avatar can still show their initials");
+
+Check((await Save(profileAvatarPath, png, null)).StatusCode == HttpStatusCode.Unauthorized, "only a signed-in user can upload a profile picture");
+Check((await Save(profileAvatarPath, null, leader)).StatusCode == HttpStatusCode.BadRequest, "an upload requires an image");
+var profile = await Read<UserResponse>(await Save(profileAvatarPath, png, leader));
+Check(profile.Id == leader && profile.AvatarUrl == png, "a custom profile picture takes precedence over a linked avatar");
+Check((await Save(profileAvatarPath, linkedAvatar, leader)).StatusCode == HttpStatusCode.BadRequest, "profile uploads reject remote URLs");
+Check((await Get<UserResponse>("/api/users/me", leader)).AvatarUrl == png, "the saved profile picture survives a new request");
+var updatedPage = await Get<OrganizationMemberPage>(memberPagePath, owner);
+Check(updatedPage.Items.Single(member => member.Id == leader).AvatarUrl == png, "other Workshop members receive the uploaded picture");
+Check((await Get<DiscoveryProfile>("/api/users/profiles/avatar_leader", owner)).AvatarUrl == png, "Discovery displays the uploaded picture");
+
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    var sender = scope.ServiceProvider.GetRequiredService<ISender>();
+    var returning = await sender.Send(new ExternalSignInCommand(new ExternalIdentity("github", "avatar-leader",
+        "leader@example.test", "avatar_leader", "Avatar", "Leader", "https://avatars.example.test/provider-new.png")));
+    Check(returning.IsSuccess && returning.Value?.AvatarUrl == png, "a later provider sign-in keeps the uploaded picture");
+}
+
 var saved = await Read<OrganizationResponse>(await Save(organizationPath, png, owner));
 Check(saved.AvatarUrl == png, "organization icon saves through MVC request binding");
 await using (var scope = app.Services.CreateAsyncScope())

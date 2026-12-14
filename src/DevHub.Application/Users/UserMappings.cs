@@ -4,12 +4,14 @@ namespace DevHub.Application.Users;
 
 internal static class UserMappings
 {
-    public static UserResponse ToUserResponse(this User user)
-    {
-        var avatarUrl = user.AvatarUrl ?? user.ExternalAccounts
+    public static string? GetAvatarUrl(this User user) =>
+        user.AvatarUrl ?? user.ExternalAccounts
+            .OrderBy(account => account.Provider)
             .Select(account => account.AvatarUrl)
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
+    public static UserResponse ToUserResponse(this User user)
+    {
         return new(
             user.Id,
             user.Email,
@@ -17,7 +19,7 @@ internal static class UserMappings
             user.FirstName,
             user.LastName,
             user.DateOfBirth,
-            avatarUrl,
+            user.GetAvatarUrl(),
             user.ExternalAccounts
                 .OrderBy(account => account.Provider)
                 .Select(account => new ConnectedAccountResponse(

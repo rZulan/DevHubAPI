@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using DevHub.Api.Realtime;
 using DevHub.Application.Abstractions.Persistence;
 using Microsoft.AspNetCore.SignalR;
@@ -9,6 +10,7 @@ using Microsoft.AspNetCore.Authentication;
 using DevHub.Application.Common;
 using DevHub.Application.Authentication.ExternalAuthentication;
 using DevHub.Application.Users;
+using DevHub.Application.Users.Commands;
 using DevHub.Application.Users.Commands.UpdateCurrentUser;
 using DevHub.Application.Users.Queries.GetUserById;
 using DevHub.Infrastructure.Authentication;
@@ -130,17 +132,25 @@ public sealed class UsersController(
                 request.DateOfBirth),
             cancellationToken);
 
-        if (result.IsSuccess)
-        {
-            foreach (var organization in await organizations.ListSummariesForUserAsync(userId.Value))
-                await workshopHub.Clients.Group(WorkshopHub.GetGroupName(organization.Id)).SendAsync(
-                    "OrganizationMembersChanged", organization.Id.ToString());
-            await workshopHub.Clients.User(userId.Value.ToString()).SendAsync("UserProfileChanged");
-        }
+        if (result.IsSuccess) await PublishProfileChanged(userId.Value);
 
         return result.IsSuccess
             ? Ok(result.Value)
             : Failure(result.Error!);
+    }
+
+    [HttpPut("me/avatar")]
+    [RequestSizeLimit(200000)]
+    [ProducesResponseType<UserResponse>(StatusCodes.Status200OK)]
+    public async Task<IActionResult> SetCurrentUserAvatar([FromBody] SetCurrentUserAvatarRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (GetAuthenticatedUserId() is not { } userId) return Unauthorized();
+
+        var result = await sender.Send(new SetCurrentUserAvatarCommand(userId, request.AvatarUrl), cancellationToken);
+        if (result.IsSuccess) await PublishProfileChanged(userId);
+
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
     }
 
     /// <summary>
@@ -222,6 +232,14 @@ public sealed class UsersController(
         return result.IsSuccess ? NoContent() : Failure(result.Error!);
     }
 
+    private async Task PublishProfileChanged(Guid userId)
+    {
+        foreach (var organization in await organizations.ListSummariesForUserAsync(userId))
+            await workshopHub.Clients.Group(WorkshopHub.GetGroupName(organization.Id)).SendAsync(
+                "OrganizationMembersChanged", organization.Id.ToString());
+        await workshopHub.Clients.User(userId.ToString()).SendAsync("UserProfileChanged");
+    }
+
     private Guid? GetAuthenticatedUserId()
     {
         var subject = User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value
@@ -267,3 +285,5 @@ public sealed record UpdateCurrentUserRequest(
     string FirstName,
     string LastName,
     DateOnly? DateOfBirth);
+
+public sealed record SetCurrentUserAvatarRequest([Required, AvatarImage] string AvatarUrl);

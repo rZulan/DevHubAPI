@@ -49,7 +49,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
             .HasMaxLength(512);
 
         builder.Property(user => user.AvatarUrl)
-            .HasMaxLength(2048);
+            .HasMaxLength(DevHub.Domain.Common.AvatarImage.MaxLength);
 
         builder.Property(user => user.DiscoveryDisplayName).HasMaxLength(60);
         builder.Property(user => user.DiscoveryHeadline).HasMaxLength(80);

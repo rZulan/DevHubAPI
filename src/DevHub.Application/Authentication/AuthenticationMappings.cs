@@ -16,7 +16,7 @@ internal static class AuthenticationMappings
             user.FirstName,
             user.LastName,
             user.DateOfBirth,
-            user.AvatarUrl,
+            user.GetAvatarUrl(),
             user.ExternalAccounts
                 .OrderBy(account => account.Provider)
                 .Select(account => new ConnectedAccountResponse(

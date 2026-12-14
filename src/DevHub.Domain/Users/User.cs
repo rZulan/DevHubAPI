@@ -132,6 +132,14 @@ public sealed class User : BaseEntity
         MarkUpdated(updatedAtUtc);
     }
 
+    public void SetProfilePicture(string avatarUrl, DateTimeOffset updatedAtUtc)
+    {
+        ArgumentNullException.ThrowIfNull(avatarUrl);
+        if (!AvatarImage.IsValid(avatarUrl)) throw new ArgumentException("Invalid profile picture.", nameof(avatarUrl));
+        AvatarUrl = avatarUrl;
+        MarkUpdated(updatedAtUtc);
+    }
+
     public void AddExternalAccount(ExternalAccount externalAccount)
     {
         ArgumentNullException.ThrowIfNull(externalAccount);

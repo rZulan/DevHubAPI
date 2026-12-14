@@ -17,7 +17,7 @@ namespace DevHub.Infrastructure.Persistence.Migrations
         // If you encounter a merge conflict in the line below, it means you need to
         // discard one of the migration branches and recreate its migrations on top of
         // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-        public override string LastMigrationId => "20261212170000_BackfillWorkshopPermissions";
+        public override string LastMigrationId => "20261214025005_ExpandUserProfileAvatar";
 
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
@@ -1197,8 +1197,8 @@ namespace DevHub.Infrastructure.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("AvatarUrl")
-                        .HasMaxLength(2048)
-                        .HasColumnType("nvarchar(2048)");
+                        .HasMaxLength(180000)
+                        .HasColumnType("nvarchar(max)");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
