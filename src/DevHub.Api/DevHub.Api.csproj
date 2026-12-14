@@ -7,10 +7,10 @@
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
-        <RuntimeFrameworkVersion>11.0.0</RuntimeFrameworkVersion>
+        <RuntimeFrameworkVersion>11.0.1</RuntimeFrameworkVersion>
     </PropertyGroup>
     <ItemGroup Condition="'$(RuntimeIdentifier)' == 'linux-x64'">
-        <FrameworkReference Update="Microsoft.AspNetCore.App" RuntimeFrameworkVersion="11.0.0" />
+        <FrameworkReference Update="Microsoft.AspNetCore.App" RuntimeFrameworkVersion="11.0.1" />
     </ItemGroup>
 
     <ItemGroup>
