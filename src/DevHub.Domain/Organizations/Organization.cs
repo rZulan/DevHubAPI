@@ -3,6 +3,8 @@ using DevHub.Domain.Teams;
 
 namespace DevHub.Domain.Organizations;
 
+public enum RoleOrderChange { Saved, OutOfDate, Blocked }
+
 public sealed class Organization : BaseEntity
 {
     private readonly List<OrganizationMember> _members = [];
@@ -192,6 +194,31 @@ public sealed class Organization : BaseEntity
         moved.Insert(destination - first, roles[index]);
         for (var i = 0; i < moved.Count; i++) moved[i].MoveToPosition(positions[i], now);
         return true;
+    }
+
+    public RoleOrderChange ReorderRoles(Guid requestingUserId, IReadOnlyList<Guid> expectedOrder,
+        IReadOnlyList<Guid> orderedRoleIds, DateTimeOffset now)
+    {
+        if (!HasPermission(requestingUserId, OrganizationPermissions.ManageRoles)) return RoleOrderChange.Blocked;
+
+        var roles = _roles.Where(role => !role.IsOwnerRole && !role.IsDefaultRole && CanManageRole(requestingUserId, role))
+            .OrderBy(role => role.Position).ToArray();
+        var currentOrder = roles.Select(role => role.Id).ToArray();
+        if (currentOrder.SequenceEqual(orderedRoleIds)) return RoleOrderChange.Saved;
+        if (!currentOrder.SequenceEqual(expectedOrder)) return RoleOrderChange.OutOfDate;
+        var byId = roles.ToDictionary(role => role.Id);
+        if (orderedRoleIds.Count != roles.Length || orderedRoleIds.Distinct().Count() != roles.Length ||
+            orderedRoleIds.Any(id => !byId.ContainsKey(id)))
+            return RoleOrderChange.Blocked;
+
+        var positions = roles.Select(role => role.Position).ToArray();
+        var ambiguousPositions = positions.GroupBy(position => position).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet();
+        var changed = Enumerable.Range(0, roles.Length).Where(index => currentOrder[index] != orderedRoleIds[index]).ToArray();
+        if (changed.Any(index => ambiguousPositions.Contains(positions[index]))) return RoleOrderChange.Blocked;
+
+        foreach (var index in changed) byId[orderedRoleIds[index]].MoveToPosition(positions[index], now);
+        return RoleOrderChange.Saved;
     }
 
     public bool AssignRole(Guid userId, Guid roleId, DateTimeOffset assignedAtUtc)

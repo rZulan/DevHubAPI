@@ -39,6 +39,7 @@ await using (var seed = provider.CreateAsyncScope())
         organization.AddMember(targetId, now); organization.AddMember(administratorId, now);
         var adminRole = organization.AddRole("Administrator", "#abcdef", [OrganizationPermissions.Administrator], now);
         var retained = organization.AddRole("Reporter", "#aabbcc", [OrganizationPermissions.ManageBugReports], now);
+        organization.AddRole("Reviewer", "#f472b6", [], now);
         organization.AssignRole(administratorId, adminRole.Id, now); organization.AssignRole(ownerId, retained.Id, now);
         ownerRoleId = organization.Roles.Single(role => role.IsOwnerRole).Id;
         Check(!organization.AssignRole(targetId, ownerRoleId, now), "ordinary role assignment cannot create another owner");
@@ -67,6 +68,43 @@ await using (var seed = provider.CreateAsyncScope())
         catch (SqlException error) when (error.Number is 2601 or 2627) {Console.WriteLine("PASS ownership: database prevents a second owner");}
     });
 }
+
+async Task<OrganizationRoleResponse[]> ReadRoles()
+{
+    await using var scope = provider.CreateAsyncScope();
+    var result = await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ListOrganizationRolesQuery(organizationId, ownerId));
+    return result.Value!.ToArray();
+}
+
+async Task<Result<Unit>> Reorder(Guid actor, IReadOnlyList<Guid> expectedOrder, IReadOnlyList<Guid> order)
+{
+    await using var scope = provider.CreateAsyncScope();
+    return await scope.ServiceProvider.GetRequiredService<ISender>().Send(new ReorderOrganizationRolesCommand(organizationId, actor, expectedOrder, order));
+}
+
+var initialRoles = await ReadRoles();
+var initialOrder = initialRoles.Where(role => !role.IsOwnerRole && !role.IsDefaultRole).Select(role => role.Id).ToArray();
+var lowerOrder = initialOrder[1..];
+var protectedRoleId = initialRoles.Single(role => role.IsOwnerRole).Id;
+Check((await Reorder(administratorId, lowerOrder, [lowerOrder[1], protectedRoleId])).Error?.Type == ErrorType.Forbidden,
+    "a role order draft cannot move the protected role");
+Check((await Reorder(administratorId, lowerOrder, [lowerOrder[1], initialOrder[0]])).Error?.Type == ErrorType.Forbidden,
+    "a role order draft cannot move the administrator's own role");
+Check((await Reorder(administratorId, lowerOrder, lowerOrder.Reverse().ToArray())).IsSuccess,
+    "an administrator can save a new order for roles below their own");
+
+var updatedOrder = (await ReadRoles()).Where(role => !role.IsOwnerRole && !role.IsDefaultRole).Select(role => role.Id).ToArray();
+Check(updatedOrder.SequenceEqual([initialOrder[0], lowerOrder[1], lowerOrder[0]]), "SQL persists the complete custom role order");
+var drafts = new[] {initialOrder, updatedOrder.Reverse().ToArray()};
+var orderResults = await Task.WhenAll(drafts.Select(order => Reorder(ownerId, updatedOrder, order)));
+Check(orderResults.Count(result => result.IsSuccess) == 1 && orderResults.Count(result => result.Error?.Type == ErrorType.Conflict) == 1,
+    "competing drafts from the same role order allow one winner");
+var winningOrder = drafts[Array.FindIndex(orderResults, result => result.IsSuccess)];
+var finalOrder = await ReadRoles();
+Check(finalOrder.Where(role => !role.IsOwnerRole && !role.IsDefaultRole).Select(role => role.Id).SequenceEqual(winningOrder),
+    "the losing draft leaves the winning order intact");
+Check(finalOrder[0].IsOwnerRole && finalOrder[^1].IsDefaultRole, "saving role order keeps protected roles pinned");
+Check((await Reorder(ownerId, updatedOrder, winningOrder)).IsSuccess, "retrying an already saved order is idempotent");
 
 async Task<Result<Unit>> Transfer(Guid actor, Guid target)
 {

@@ -446,18 +446,13 @@ internal sealed class ListOrganizationMemberPageQueryHandler(IOrganizationReposi
             return Result<OrganizationMemberPage>.Failure(OrganizationErrors.Invalid(
                 new Dictionary<string, string[]> { ["Page"] = ["Choose a valid member page or search."] }));
 
-        var viewer = await organizations.GetMemberAsync(request.OrganizationId, request.RequestingUserId, cancellationToken);
+        var viewer = await organizations.GetDirectoryMemberAsync(request.OrganizationId, request.RequestingUserId, cancellationToken);
         if (viewer is null) return Result<OrganizationMemberPage>.Failure(OrganizationErrors.NotFound);
         var members = await organizations.ListMemberPageAsync(request.OrganizationId, search,
             request.RoleId, request.UserIds ?? [], request.Page * request.PageSize, request.PageSize + 1, cancellationToken);
-        return Result<OrganizationMemberPage>.Success(new(members.Take(request.PageSize).Select(Map).ToArray(),
-            members.Count > request.PageSize, Map(viewer)));
+        return Result<OrganizationMemberPage>.Success(new(members.Take(request.PageSize).ToArray(),
+            members.Count > request.PageSize, viewer));
     }
-
-    private static DirectoryMemberResponse Map(OrganizationMember member) => new(member.UserId,
-        member.User.FirstName, member.User.LastName, member.User.Username ?? member.User.Email.Split('@')[0],
-        member.User.AvatarUrl, member.IsOwner, member.RoleAssignments.Select(assignment => assignment.RoleId).ToArray(),
-        member.JoinedAtUtc, member.Nickname);
 }
 
 internal sealed class CreateOrganizationInviteCommandHandler(

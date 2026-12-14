@@ -1,3 +1,4 @@
+using DevHub.Application.Organizations;
 using DevHub.Domain.Organizations;
 using DevHub.Domain.Users;
 
@@ -15,11 +16,13 @@ public interface IOrganizationRepository
     Task<bool> UpdateConnectionDefaultsAsync(Guid organizationId, bool? todoCalendarEnabled, bool? sdlcTodoEnabled,
         DateTimeOffset updatedAtUtc, CancellationToken cancellationToken);
     Task<OrganizationRoleMoveOutcome> MoveRoleAsync(Guid organizationId, Guid requestingUserId, Guid roleId, int direction, Guid? targetRoleId, DateTimeOffset now, CancellationToken cancellationToken = default);
+    Task<OrganizationRoleMoveOutcome> ReorderRolesAsync(Guid organizationId, Guid requestingUserId, IReadOnlyList<Guid> expectedOrder,
+        IReadOnlyList<Guid> orderedRoleIds, DateTimeOffset now, CancellationToken cancellationToken);
     Task<bool> TryTransferOwnershipAsync(Guid organizationId, Guid currentOwnerId, Guid newOwnerId, DateTimeOffset now, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<Organization>> ListForUserAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<IReadOnlyList<User>> ListMembersAsync(Guid organizationId, CancellationToken cancellationToken = default);
-    Task<OrganizationMember?> GetMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
-    Task<IReadOnlyList<OrganizationMember>> ListMemberPageAsync(Guid organizationId, string search, Guid? roleId,
+    Task<DirectoryMemberResponse?> GetDirectoryMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken);
+    Task<IReadOnlyList<DirectoryMemberResponse>> ListMemberPageAsync(Guid organizationId, string search, Guid? roleId,
         IReadOnlyList<Guid> userIds, int offset, int take, CancellationToken cancellationToken);
     Task<IReadOnlyList<OrganizationRoleCount>> ListRoleCountsAsync(Guid organizationId, CancellationToken cancellationToken);
     Task<bool> NameExistsAsync(string name, Guid? excludingId = null, CancellationToken cancellationToken = default);
@@ -31,6 +34,6 @@ public interface IOrganizationRepository
     void Remove(Organization organization);
 }
 
-public enum OrganizationRoleMoveOutcome { Moved, OrganizationNotFound, Blocked }
+public enum OrganizationRoleMoveOutcome { Moved, OrganizationNotFound, Blocked, OutOfDate }
 
 public sealed record OrganizationRoleCount(OrganizationRole Role, int Count);

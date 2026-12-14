@@ -1,4 +1,6 @@
+using System.Linq.Expressions;
 using DevHub.Application.Abstractions.Persistence;
+using DevHub.Application.Organizations;
 using DevHub.Domain.Organizations;
 using DevHub.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +74,22 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
                 .SetProperty(organization => organization.UpdatedAtUtc, updatedAtUtc), cancellationToken) > 0;
 
     public Task<OrganizationRoleMoveOutcome> MoveRoleAsync(Guid organizationId, Guid requestingUserId, Guid roleId, int direction, Guid? targetRoleId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
+        SaveRoleOrderAsync(organizationId, requestingUserId, organization =>
+            organization.MoveRole(requestingUserId, roleId, direction, now, targetRoleId)
+                ? OrganizationRoleMoveOutcome.Moved : OrganizationRoleMoveOutcome.Blocked, cancellationToken);
+
+    public Task<OrganizationRoleMoveOutcome> ReorderRolesAsync(Guid organizationId, Guid requestingUserId, IReadOnlyList<Guid> expectedOrder,
+        IReadOnlyList<Guid> orderedRoleIds, DateTimeOffset now, CancellationToken cancellationToken) =>
+        SaveRoleOrderAsync(organizationId, requestingUserId, organization =>
+            organization.ReorderRoles(requestingUserId, expectedOrder, orderedRoleIds, now) switch
+            {
+                RoleOrderChange.Saved => OrganizationRoleMoveOutcome.Moved,
+                RoleOrderChange.OutOfDate => OrganizationRoleMoveOutcome.OutOfDate,
+                _ => OrganizationRoleMoveOutcome.Blocked,
+            }, cancellationToken);
+
+    private Task<OrganizationRoleMoveOutcome> SaveRoleOrderAsync(Guid organizationId, Guid requestingUserId,
+        Func<Organization, OrganizationRoleMoveOutcome> apply, CancellationToken cancellationToken) =>
         dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             dbContext.ChangeTracker.Clear();
@@ -80,10 +98,11 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
             if (lockedId == Guid.Empty) return OrganizationRoleMoveOutcome.OrganizationNotFound;
             var organization = await GetByIdAsync(organizationId, cancellationToken);
             if (organization is null || !organization.HasMember(requestingUserId)) return OrganizationRoleMoveOutcome.OrganizationNotFound;
-            if (!organization.MoveRole(requestingUserId, roleId, direction, now, targetRoleId)) return OrganizationRoleMoveOutcome.Blocked;
+            var outcome = apply(organization);
+            if (outcome != OrganizationRoleMoveOutcome.Moved) return outcome;
             await dbContext.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
-            return OrganizationRoleMoveOutcome.Moved;
+            return outcome;
         });
 
     public Task<bool> TryTransferOwnershipAsync(Guid organizationId, Guid currentOwnerId, Guid newOwnerId, DateTimeOffset now, CancellationToken cancellationToken = default) =>
@@ -132,16 +151,29 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
             .ThenBy(user => user.LastName)
             .ToListAsync(cancellationToken);
 
+    private static readonly Expression<Func<OrganizationMember, DirectoryMemberResponse>> DirectoryMemberProjection = member => new(
+        member.UserId,
+        member.User.FirstName,
+        member.User.LastName,
+        member.User.Username ?? member.User.Email.Split('@', StringSplitOptions.None)[0],
+        member.User.AvatarUrl ?? member.User.ExternalAccounts
+            .Where(account => account.AvatarUrl != null && account.AvatarUrl != "")
+            .OrderBy(account => account.Provider)
+            .Select(account => account.AvatarUrl)
+            .FirstOrDefault(),
+        member.IsOwner,
+        member.RoleAssignments.Select(assignment => assignment.RoleId).ToArray(),
+        member.JoinedAtUtc,
+        member.Nickname);
+
     private IQueryable<OrganizationMember> DirectoryMembers(Guid organizationId) =>
-        dbContext.Set<OrganizationMember>().AsNoTracking()
-            .Where(member => member.OrganizationId == organizationId)
-            .Include(member => member.User)
-            .Include(member => member.RoleAssignments);
+        dbContext.Set<OrganizationMember>().AsNoTracking().Where(member => member.OrganizationId == organizationId);
 
-    public Task<OrganizationMember?> GetMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
-        DirectoryMembers(organizationId).SingleOrDefaultAsync(member => member.UserId == userId, cancellationToken);
+    public Task<DirectoryMemberResponse?> GetDirectoryMemberAsync(Guid organizationId, Guid userId, CancellationToken cancellationToken) =>
+        DirectoryMembers(organizationId).Where(member => member.UserId == userId)
+            .Select(DirectoryMemberProjection).SingleOrDefaultAsync(cancellationToken);
 
-    public async Task<IReadOnlyList<OrganizationMember>> ListMemberPageAsync(Guid organizationId, string search,
+    public async Task<IReadOnlyList<DirectoryMemberResponse>> ListMemberPageAsync(Guid organizationId, string search,
         Guid? roleId, IReadOnlyList<Guid> userIds, int offset, int take, CancellationToken cancellationToken)
     {
         var members = DirectoryMembers(organizationId);
@@ -158,7 +190,9 @@ internal sealed class OrganizationRepository(ApplicationDbContext dbContext)
             .OrderByDescending(member => member.UserId == member.Organization.OwnerUserId)
             .ThenBy(member => member.Nickname ?? member.User.FirstName + " " + member.User.LastName)
             .ThenBy(member => member.UserId)
-            .Skip(offset).Take(take).ToListAsync(cancellationToken);
+            .Skip(offset).Take(take)
+            .Select(DirectoryMemberProjection)
+            .ToListAsync(cancellationToken);
     }
 
     public async Task<IReadOnlyList<OrganizationRoleCount>> ListRoleCountsAsync(Guid organizationId,

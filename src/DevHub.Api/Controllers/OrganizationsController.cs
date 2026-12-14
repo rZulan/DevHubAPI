@@ -32,6 +32,7 @@ public sealed record SaveOrganizationRoleRequest(
 }
 
 public sealed record MoveOrganizationRoleRequest([Range(-1, 1)] int Direction, Guid? TargetRoleId = null);
+public sealed record ReorderOrganizationRolesRequest([Required] IReadOnlyList<Guid> ExpectedOrder, [Required] IReadOnlyList<Guid> OrderedRoleIds);
 
 public sealed record SaveOrganizationDashboardRequest(
     [Required] IReadOnlyList<DashboardWidgetDefinition> Widgets,
@@ -398,6 +399,18 @@ public sealed class OrganizationsController(
     {
         if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
         var result = await sender.Send(new MoveOrganizationRoleCommand(organizationId, roleId, userId, request.Direction, request.TargetRoleId), cancellationToken);
+        if (result.IsSuccess) await realtime.Changed(organizationId);
+        return result.IsSuccess ? NoContent() : Failure(result.Error!);
+    }
+
+    [HttpPut("{organizationId:guid}/roles/order")]
+    [EndpointName("ReorderOrganizationRoles")]
+    public async Task<IActionResult> ReorderRoles(Guid organizationId, [FromBody] ReorderOrganizationRolesRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await sender.Send(new ReorderOrganizationRolesCommand(organizationId, userId, request.ExpectedOrder,
+            request.OrderedRoleIds), cancellationToken);
         if (result.IsSuccess) await realtime.Changed(organizationId);
         return result.IsSuccess ? NoContent() : Failure(result.Error!);
     }
