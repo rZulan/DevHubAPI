@@ -14,7 +14,7 @@ internal sealed class ProjectDocumentConfiguration : IEntityTypeConfiguration<Pr
             table.HasCheckConstraint("CK_ProjectDocuments_ContentJson", "[ContentJson] IS NULL OR ISJSON([ContentJson]) = 1");
             table.HasCheckConstraint("CK_ProjectDocuments_Revision", "[Revision] >= 0");
             // Keep retired design rows readable in storage for recovery.
-            table.HasCheckConstraint("CK_ProjectDocuments_ToolType", "[ToolType] IN ('ideas', 'erd', 'ui-editor', 'sdlc', 'notes', 'wiki', 'calendar', 'state-machine', 'uml-class', 'uml-sequence', 'uml-use-case', 'uml-activity', 'uml')");
+            table.HasCheckConstraint("CK_ProjectDocuments_ToolType", "[ToolType] IN ('ideas', 'erd', 'ui-editor', 'sdlc', 'notes', 'wiki', 'calendar', 'state-machine', 'uml-class', 'uml-sequence', 'uml-use-case', 'uml-activity', 'uml', 'todo-queue')");
         });
         builder.HasKey(document => document.Id);
         builder.Property(document => document.Id).ValueGeneratedNever();

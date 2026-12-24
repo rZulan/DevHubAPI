@@ -6,13 +6,11 @@ using DevHub.Infrastructure;
 using DevHub.Api.Realtime;
 using Scalar.AspNetCore;
 using Microsoft.AspNetCore.HttpOverrides;
-using DevHub.Api.BugReports;
 using DevHub.Api.Security;
 using Microsoft.AspNetCore.SignalR;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddBugReportRateLimiting();
 builder.Services.AddRequestSecurity(builder.Configuration);
 var platformAdmin = new PlatformAdminAccess(builder.Configuration);
 builder.Services.AddSingleton(platformAdmin);

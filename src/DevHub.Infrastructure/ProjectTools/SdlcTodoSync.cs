@@ -11,16 +11,16 @@ namespace DevHub.Infrastructure.ProjectTools;
 
 internal sealed class SdlcTodoSync(ApplicationDbContext db, TodoConnectionEvents events, TimeProvider clock)
 {
-    internal async Task<bool> Sync(Guid organizationId, Guid projectId, Guid userId, JsonElement previous, JsonElement next, CancellationToken ct)
+    internal async Task<(bool Changed, IReadOnlyList<Guid> BoardsToQueue)> Sync(
+        Guid organizationId, Guid projectId, Guid userId, JsonElement previous, JsonElement next, CancellationToken ct)
     {
-        if (RoadmapId(next) is not { } roadmapId) return false;
-        var previousPhases = RoadmapId(previous) == roadmapId
-            ? SdlcConnections.TodoPhases(previous).ToDictionary(phase => phase.Key)
-            : [];
+        if (RoadmapId(next) is not { } roadmapId) return (false, []);
+        var initializing = RoadmapId(previous) != roadmapId;
+        var previousPhases = initializing ? [] : SdlcConnections.TodoPhases(previous).ToDictionary(phase => phase.Key);
         var phases = SdlcConnections.TodoPhases(next).Where(phase =>
             !previousPhases.TryGetValue(phase.Key, out var prior) ||
             prior.TargetDate != phase.TargetDate || !prior.Deliverables.SequenceEqual(phase.Deliverables)).ToArray();
-        if (phases.Length == 0) return false;
+        if (phases.Length == 0) return (false, []);
 
         var boardIds = phases.Select(phase => LinkedId(roadmapId, "phase", phase.Key)).ToArray();
         var boards = await db.Set<Todo>().Include(board => board.Tasks)
@@ -28,6 +28,7 @@ internal sealed class SdlcTodoSync(ApplicationDbContext db, TodoConnectionEvents
             .ToDictionaryAsync(board => board.Id, ct);
         var now = clock.GetUtcNow();
         var saved = false;
+        var boardsToQueue = new List<Guid>();
         foreach (var phase in phases)
         {
             var id = LinkedId(roadmapId, "phase", phase.Key);
@@ -36,13 +37,14 @@ internal sealed class SdlcTodoSync(ApplicationDbContext db, TodoConnectionEvents
             {
                 board = new Todo(projectId, phase.Name, phase.Description, phase.TargetDate, now, id: id);
                 db.Add(board);
+                if (initializing) boardsToQueue.Add(id);
                 await events.Board(organizationId, userId, board, "board-created", ct);
             }
 
             var prior = previousPhases.GetValueOrDefault(phase.Key);
             saved |= await SyncPhase(organizationId, userId, board!, phase, isNew ? null : prior, isNew, now, ct);
         }
-        return saved;
+        return (saved, boardsToQueue);
     }
 
     private async Task<bool> SyncPhase(Guid organizationId, Guid userId, Todo board, SdlcConnections.TodoPhase phase,

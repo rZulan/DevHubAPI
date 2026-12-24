@@ -7,13 +7,55 @@ using DevHub.Domain.Notifications;
 using DevHub.Application.Notifications;
 using DevHub.Infrastructure.Persistence;
 using DevHub.Infrastructure.Persistence.Repositories;
+using DevHub.Infrastructure.ProjectTools;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevHub.Infrastructure.Todos;
 
 internal sealed class TodoService(ApplicationDbContext db, IOrganizationRepository organizations, TimeProvider clock, IWorkshopActivity activity,
-    DevHub.Application.Workshops.IWorkshopUsage usage, DevHub.Application.Workshops.WorkshopLimits limits, TodoConnectionEvents events) : ITodoService
+    DevHub.Application.Workshops.IWorkshopUsage usage, DevHub.Application.Workshops.WorkshopLimits limits, TodoConnectionEvents events,
+    ProjectDocumentStore documents) : ITodoService
 {
+    private static readonly Error QueueChanged = new("Todos.QueueChanged", "The queue changed. Try moving the TODO again.", ErrorType.Conflict);
+    private static readonly Error InvalidQueueMove = new("Todos.InvalidQueueMove", "Choose a valid queue destination.", ErrorType.Validation);
+
+    public async Task<Result<TodoQueueResponse>> GetQueue(Guid organizationId, Guid projectId, Guid userId, CancellationToken ct)
+    {
+        if (await CheckAccess(organizationId, projectId, userId, false, ct) is { } error) return Result<TodoQueueResponse>.Failure(error);
+        return Result<TodoQueueResponse>.Success(await documents.GetTodoQueue(organizationId, projectId, ct));
+    }
+
+    public async Task<Result<TodoQueueResponse>> MoveInQueue(Guid organizationId, Guid projectId, Guid todoId, Guid userId,
+        MoveTodoInQueueRequest request, CancellationToken ct)
+    {
+        if (await CheckAccess(organizationId, projectId, userId, true, ct) is { } error) return Result<TodoQueueResponse>.Failure(error);
+        if (request.Section is not ("queued" or "unqueued" or "finished") || request.Section != "queued" && request.BeforeId.HasValue)
+            return Result<TodoQueueResponse>.Failure(InvalidQueueMove);
+
+        var current = await documents.GetTodoQueue(organizationId, projectId, ct);
+        if (current.Revision != request.Revision) return Result<TodoQueueResponse>.Failure(QueueChanged);
+        var todo = await db.Set<Todo>().AsNoTracking().Include(board => board.Tasks)
+            .SingleOrDefaultAsync(board => board.ProjectId == projectId && board.Id == todoId, ct);
+        if (todo is null) return Result<TodoQueueResponse>.Failure(Missing);
+        if (todo.IsFinished()) return Result<TodoQueueResponse>.Failure(new("Todos.AlreadyFinished",
+            "Reopen a task on this board before moving the TODO out of Finished.", ErrorType.Conflict));
+
+        var queued = current.Order.QueuedIds.Where(id => id != todoId).ToList();
+        var finished = current.Order.FinishedIds.Where(id => id != todoId).ToList();
+        if (request.Section == "queued")
+        {
+            var position = request.BeforeId is { } beforeId ? queued.IndexOf(beforeId) : queued.Count;
+            if (position < 0) return Result<TodoQueueResponse>.Failure(InvalidQueueMove);
+            queued.Insert(position, todoId);
+        }
+        else if (request.Section == "finished") finished.Insert(0, todoId);
+
+        var order = new TodoQueueOrder(queued, finished);
+        if (!await documents.SaveTodoQueue(organizationId, projectId, userId, current.Revision, order, ct))
+            return Result<TodoQueueResponse>.Failure(QueueChanged);
+        return Result<TodoQueueResponse>.Success(new(current.Revision + 1, order));
+    }
+
     private async Task QueueAssignmentChanges(Guid orgId, Guid actor, Todo todo, TodoTask task, IReadOnlySet<Guid> previous, CancellationToken ct)
     {
         var current = task.Assignees.Select(a => a.UserId).ToHashSet();

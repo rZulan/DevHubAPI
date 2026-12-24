@@ -12,6 +12,24 @@ namespace DevHub.Api.Controllers;
 [Route("api/organizations/{organizationId:guid}/projects/{projectId:guid}/tools/{tool}")]
 public sealed class ProjectToolsController(IProjectToolsService tools, IHubContext<WorkshopHub> hub, WorkshopRealtime realtime) : ApiControllerBase
 {
+    [HttpGet("/api/organizations/{organizationId:guid}/personal-calendar")]
+    public async Task<IActionResult> GetPersonalCalendar(Guid organizationId, CancellationToken ct)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await tools.GetPersonalCalendar(organizationId, userId, ct);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
+    [HttpPut("/api/organizations/{organizationId:guid}/personal-calendar")]
+    [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting("workshop-save")]
+    [RequestSizeLimit(8_000_000)]
+    public async Task<IActionResult> SavePersonalCalendar(Guid organizationId, SaveToolDocumentRequest request, CancellationToken ct)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await tools.SavePersonalCalendar(organizationId, userId, request, ct);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
     [HttpGet]
     public async Task<IActionResult> Get(Guid organizationId, Guid projectId, string tool, CancellationToken ct)
     {

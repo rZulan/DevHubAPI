@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.SignalR;
 namespace DevHub.Api.Controllers;
 
 [Authorize]
-[Tags("TODOs")]
+[Tags("To-Do")]
 [Route("api/organizations/{organizationId:guid}/projects/{projectId:guid}/todos")]
 public sealed class TodosController(ITodoService todos, IHubContext<WorkshopHub> hub, WorkshopRealtime realtime) : ApiControllerBase
 {
@@ -16,6 +16,22 @@ public sealed class TodosController(ITodoService todos, IHubContext<WorkshopHub>
         await realtime.Revalidate(organizationId, projectId);
         await hub.Clients.Group(WorkshopHub.GetProjectToolsGroupName(organizationId, projectId)).SendAsync(
             "ProjectToolChanged", projectId.ToString(), "todo", 0);
+    }
+    [HttpGet("queue")]
+    public async Task<IActionResult> GetQueue(Guid organizationId, Guid projectId, CancellationToken ct)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await todos.GetQueue(organizationId, projectId, userId, ct);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+    [HttpPatch("queue/{todoId:guid}")]
+    public async Task<IActionResult> MoveInQueue(Guid organizationId, Guid projectId, Guid todoId, MoveTodoInQueueRequest request, CancellationToken ct)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await todos.MoveInQueue(organizationId, projectId, todoId, userId, request, ct);
+        if (!result.IsSuccess) return Failure(result.Error!);
+        await Changed(organizationId, projectId);
+        return Ok(result.Value);
     }
     [HttpPatch("{todoId:guid}/columns")]
     public async Task<IActionResult> ConfigureColumns(Guid organizationId, Guid projectId, Guid todoId, ConfigureTodoColumnsRequest request, CancellationToken ct)

@@ -26,7 +26,7 @@ internal static class ConnectionCatalog
     private static readonly ConnectionChoice[] CalendarTimeEvents =
     [Choice("calendar-started", "Calendar entry starts", CalendarKind), Choice("calendar-ended", "Calendar entry ends", CalendarKind),
         Choice("calendar-start-offset", "Before calendar entry starts", Field("minutesBefore", "Minutes before start", "number"), CalendarKind)];
-    private static readonly ConnectionField BugStatus = Select("status", "Status", ["new", "triaged", "in-progress", "resolved", "closed"]);
+    private static readonly ConnectionField BugStatus = Field("status", "Status", "select");
     private static readonly ConnectionField BugPriority = Select("priority", "Priority", ["low", "medium", "high", "critical"]);
     private static readonly ConnectionField Category = Field("categoryId", "Category", required: false);
     private static readonly ConnectionField ColumnType = new("type", "Column type", "select", true,
@@ -113,7 +113,7 @@ internal static class ConnectionCatalog
 
     internal static readonly IReadOnlyList<ConnectionCapability> Entries =
     [
-        new("todo", "todo", "TODOs", [Choice("board-created", "Board created", Name with { Required = false }), .. BoardEvents],
+        new("todo", "todo", "To-Do", [Choice("board-created", "Board created", Name with { Required = false }), .. BoardEvents],
             [Choice("board-exists", "Board exists", Name), Exists], [Choice("create-board", "Create board", Name, Description, Start, TargetDate)]),
         new("todo-board", "todo", "TODO board", BoardEvents, [Exists, NameIs, Choice("completed", "Board is complete"), Choice("column-exists", "Column exists", Status)],
             [Choice("create-task", "Create task", Title, Status, Description, Start, TargetDate, User with { Required = false }), SetDates,

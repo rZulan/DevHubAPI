@@ -46,6 +46,16 @@ internal static class SdlcConnectionChecks
         if (originalBoards.Count != 6 || originalBoards.Any(board => board.Tasks.Count == 0))
             throw new InvalidOperationException("The connected roadmap did not create one board with deliverables per phase.");
         var requirementsBoard = originalBoards.Single(board => board.Name == "Requirements");
+        var queue = Require(await Queue());
+        if (!queue.Order.QueuedIds.Select(id => originalBoards.Single(board => board.Id == id).Name)
+            .SequenceEqual(["Requirements", "System design", "Implementation", "Verification", "Deployment", "Maintenance"]))
+            throw new InvalidOperationException("New linked boards did not enter the queue in roadmap phase order.");
+        var implementationBoard = originalBoards.Single(board => board.Name == "Implementation");
+        var maintenanceBoard = originalBoards.Single(board => board.Name == "Maintenance");
+        queue = Require(await todos.MoveInQueue(scope.OrganizationId, scope.ProjectId, implementationBoard.Id, scope.UserId,
+            new("queued", requirementsBoard.Id, queue.Revision), ct));
+        queue = Require(await todos.MoveInQueue(scope.OrganizationId, scope.ProjectId, maintenanceBoard.Id, scope.UserId,
+            new("finished", null, queue.Revision), ct));
         Require(await todos.ConfigureColumns(scope.OrganizationId, scope.ProjectId, requirementsBoard.Id, scope.UserId,
             new([new("pending", "Pending"), new("progress", "In progress"), new("accepted", "Accepted")], requirementsBoard.BoardRevision), ct));
 
@@ -136,6 +146,8 @@ internal static class SdlcConnectionChecks
             throw new InvalidOperationException("Starting a disconnected roadmap did not reset the plan and preserve existing To-do boards.");
         if (reopenEvents != await PhaseReopenEvents())
             throw new InvalidOperationException("Resetting the same model treated its new phases as reopened work.");
+        if (Require(await Queue()).Revision != queue.Revision)
+            throw new InvalidOperationException("Editing the roadmap or starting a disconnected roadmap changed the queue.");
         foreach (var invalid in new Dictionary<string, string[]>[]
         {
             new() { ["requirements"] = ["Wrong phase for Iterative"] },
@@ -157,10 +169,18 @@ internal static class SdlcConnectionChecks
             !replacementBoards.Single(board => board.Name == "Plan").Tasks.Select(task => task.Title).SequenceEqual(["Decision log", "Prototype scope"]) ||
             replacementBoards.Single(board => board.Name == "Design").Tasks.Count != 0)
             throw new InvalidOperationException("A connected reset did not create distinct boards for the replacement model.");
+        var replacementQueue = Require(await Queue());
+        var newQueueIds = new[] { "Plan", "Analyze", "Design", "Build", "Test", "Evaluate" }
+            .Select(title => replacementBoards.Single(board => board.Name == title).Id);
+        if (replacementQueue.Revision != queue.Revision + 1 ||
+            !replacementQueue.Order.QueuedIds.SequenceEqual(queue.Order.QueuedIds.Concat(newQueueIds)) ||
+            !replacementQueue.Order.FinishedIds.SequenceEqual(queue.Order.FinishedIds))
+            throw new InvalidOperationException("A connected reset did not append new boards as one queue update while preserving existing placement.");
         Console.WriteLine("SDLC initialization, connected To-do boards, custom completion columns, dates, permissions and reset checks passed.");
 
         Task<Result<ToolDocumentResponse>> Load() => documents.Get(scope.OrganizationId, scope.ProjectId, scope.UserId, "sdlc", ct);
         Task<Result<IReadOnlyList<TodoResponse>>> Boards() => todos.List(scope.OrganizationId, scope.ProjectId, scope.UserId, ct);
+        Task<Result<TodoQueueResponse>> Queue() => todos.GetQueue(scope.OrganizationId, scope.ProjectId, scope.UserId, ct);
         Task<int> PhaseReopenEvents() => db.Database.SqlQuery<int>($"""
             SELECT COUNT(*) AS [Value] FROM [ProjectConnectionEvents]
             WHERE [ProjectId] = {scope.ProjectId} AND JSON_VALUE([DraftJson], '$.kind') = 'phase-reopened'

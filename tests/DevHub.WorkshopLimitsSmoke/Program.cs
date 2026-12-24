@@ -100,7 +100,7 @@ Check((await ideas.Save(source.OrganizationId, source.Id, owner, new(1, Shapes(3
 Check((await ideas.Save(source.OrganizationId, source.Id, owner, new(2, Shapes(4)), default)).Error?.Code == "Workshop.CanvasCapacity", "Existing oversized canvas cannot grow further");
 Check((await ideas.Save(source.OrganizationId, source.Id, owner, new(2, Shapes(1)), default)).IsSuccess, "Existing oversized canvas can be reduced");
 
-SubmitBugRequest Upload() => new(Guid.NewGuid(), "reporter@example.test", "Storage test", "Test", "", "", null, "medium", [new("test.txt", Encoding.UTF8.GetBytes(new string('a', 40)))]);
+SubmitBugRequest Upload() => new(Guid.NewGuid(), "Storage test", "Test", "", "", null, "medium", [new("test.txt", Encoding.UTF8.GetBytes(new string('a', 40)))]);
 var concurrentUploads = await Task.WhenAll(Enumerable.Range(0, 2).Select(async _ =>
 {
     await using var upload = provider.CreateAsyncScope();

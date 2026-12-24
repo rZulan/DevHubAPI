@@ -9,6 +9,8 @@ public sealed record InitializeSdlcRequest(int Revision, string Model, bool? Con
     Dictionary<string, string[]>? Deliverables = null);
 public interface IProjectToolsService
 {
+    Task<Result<ToolDocumentResponse>> GetPersonalCalendar(Guid organizationId, Guid userId, CancellationToken ct);
+    Task<Result<ToolDocumentResponse>> SavePersonalCalendar(Guid organizationId, Guid userId, SaveToolDocumentRequest request, CancellationToken ct);
     Task<Result<ToolDocumentResponse>> Get(Guid organizationId, Guid projectId, Guid userId, string tool, CancellationToken ct);
     Task<Result<ToolDocumentResponse>> Save(Guid organizationId, Guid projectId, Guid userId, string tool, SaveToolDocumentRequest request, CancellationToken ct);
     Task<Result<ToolDocumentResponse>> InitializeSdlc(Guid organizationId, Guid projectId, Guid userId, InitializeSdlcRequest request, CancellationToken ct);

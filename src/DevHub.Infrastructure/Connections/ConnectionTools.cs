@@ -65,14 +65,17 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
         var reportItems = await db.BugReports.AsNoTracking().Where(report => report.ProjectId == scope.ProjectId)
             .Select(report => new { report.Id, report.Reference, report.Title }).ToArrayAsync(ct);
         var issueLabel = ConnectionDocuments.Tools["bug-reports"];
-        nodes.AddRange(reportItems.Select(report => new ConnectionNode(new("bug-report", report.Id.ToString()),
-            $"{report.Reference} {report.Title}", $"{issueLabel} › {report.Reference} {report.Title}")));
+        var reportNodes = reportItems.Select(report => (report.Reference,
+            Node: BugReportNode(new("bug-report", report.Id.ToString()), report.Reference, report.Title)));
         var categoryItems = await db.BugCategories.AsNoTracking().Where(category => category.ProjectId == scope.ProjectId)
             .Select(category => new { category.Id, category.Name }).ToArrayAsync(ct);
         nodes.AddRange(categoryItems.Select(category => new ConnectionNode(new("bug-category", category.Id.ToString()), category.Name, $"{issueLabel} › Categories › {category.Name}")));
         query = query?.Trim();
-        return nodes.Where(node => string.IsNullOrEmpty(query) || node.Path.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            node.Reference.Id?.Equals(query, StringComparison.OrdinalIgnoreCase) == true).OrderBy(node => node.Reference.Id is not null)
+        bool Matches(ConnectionNode node) => string.IsNullOrEmpty(query) || node.Path.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            node.Reference.Id?.Equals(query, StringComparison.OrdinalIgnoreCase) == true;
+        return nodes.Where(Matches).Concat(reportNodes.Where(report => Matches(report.Node) ||
+                query is { Length: > 0 } && report.Reference.Contains(query, StringComparison.OrdinalIgnoreCase)).Select(report => report.Node))
+            .OrderBy(node => node.Reference.Id is not null)
             .ThenBy(node => node.Path, StringComparer.OrdinalIgnoreCase).ThenBy(node => node.Reference.Id, StringComparer.Ordinal).ToArray();
     }
 
@@ -106,8 +109,16 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
             {
                 var report = await db.BugReports.AsNoTracking().Where(item => item.ProjectId == scope.ProjectId && item.Id == itemId)
                     .Select(item => new { item.Reference, item.Title }).SingleOrDefaultAsync(ct);
-                return report is null ? null : new(reference, $"{report.Reference} {report.Title}", $"{issueLabel} › {report.Reference} {report.Title}",
-                    new Dictionary<string, IReadOnlyList<ConnectionOption>> { ["categoryId"] = await CategoryOptions(scope.ProjectId, ct) });
+                if (report is null) return null;
+                var workflow = await bugs.GetWorkflow(new(scope.OrganizationId, scope.ProjectId, scope.UserId), ct);
+                var statuses = workflow.Value?.Statuses.Select(status => new ConnectionOption(status.Id, status.Name)).ToArray() ?? [];
+                return BugReportNode(reference, report.Reference, report.Title,
+                    new Dictionary<string, IReadOnlyList<ConnectionOption>>
+                    {
+                        ["categoryId"] = await CategoryOptions(scope.ProjectId, ct),
+                        ["status"] = statuses,
+                        ["previousStatus"] = statuses,
+                    });
             }
             if (reference.Kind == "bug-category")
             {
@@ -143,10 +154,17 @@ internal sealed class ConnectionTools(ApplicationDbContext db, IIdeasService acc
         return new(item.Reference, item.Label, item.Path, itemOptions);
     }
 
+    private static ConnectionNode BugReportNode(ConnectionNodeRef node, string generatedReference, string? title,
+        IReadOnlyDictionary<string, IReadOnlyList<ConnectionOption>>? options = null)
+    {
+        var label = string.IsNullOrWhiteSpace(title) ? generatedReference : title.Trim();
+        return new(node, label, $"{ConnectionDocuments.Tools["bug-reports"]} › {label}", options);
+    }
+
     private static IEnumerable<ConnectionNode> TodoNodes(TodoResponse board)
     {
         var boardId = board.Id.ToString();
-        var path = $"TODOs › {board.Name}";
+        var path = $"To-Do › {board.Name}";
         var statuses = board.Columns.Select(column => new ConnectionOption(column.Id, column.Name)).ToArray();
         var options = new Dictionary<string, IReadOnlyList<ConnectionOption>> { ["status"] = statuses, ["previousStatus"] = statuses };
         yield return new(new("todo-board", boardId), board.Name, path, options);

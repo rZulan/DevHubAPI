@@ -92,8 +92,8 @@ try
         Require(await service.Create(org, project.Id, owner, new($"Pagination smoke {index}", null, null), ct));
     var firstPage = Require(await service.ListPage(org, project.Id, owner, 0, ct));
     var secondPage = Require(await service.ListPage(org, project.Id, owner, 1, ct));
-    Check(firstPage.Items.Count == 12 && firstPage.HasMore, "First page is bounded and indicates more TODOs");
-    Check(secondPage.Items.Count > 0 && !firstPage.Items.Select(t => t.Id).Intersect(secondPage.Items.Select(t => t.Id)).Any(), "Next page contains distinct TODOs");
+    Check(firstPage.Items.Count == 12 && firstPage.HasMore, "First page is bounded and indicates more To-Do");
+    Check(secondPage.Items.Count > 0 && !firstPage.Items.Select(t => t.Id).Intersect(secondPage.Items.Select(t => t.Id)).Any(), "Next page contains distinct To-Do");
     var total = Require(await service.List(org, project.Id, owner, ct)).Count;
     var lastPage = Require(await service.ListPage(org, project.Id, owner, (total - 1) / 12, ct));
     Check(!lastPage.HasMore && lastPage.Items.Count == (total - 1) % 12 + 1, "Final page stops pagination");
@@ -172,6 +172,29 @@ try
     var viewerBoard = Require(await service.Get(org, project.Id, second.Id, secondPerson.Id, ct));
     Check((await service.UpdateDates(org, project.Id, second.Id, secondPerson.Id, new(target, start, viewerBoard.BoardRevision), ct)).Error?.Type == ErrorType.Forbidden, "Read-only members cannot change TODO dates");
     Check((await service.AddTask(org, project.Id, second.Id, secondPerson.Id, new("Read-only task", "", "pending", TargetDate: target, StartDate: start), ct)).Error?.Type == ErrorType.Forbidden, "Read-only members cannot create dated tasks");
+    var queueBoard = Require(await service.Create(org, project.Id, owner, new("Queue smoke board", "", null), ct));
+    var queueTask = Require(await service.AddTask(org, project.Id, queueBoard.Id, owner, new("Queue smoke task", "", "progress"), ct));
+    var queue = Require(await service.GetQueue(org, project.Id, owner, ct));
+    var initialQueueRevision = queue.Revision;
+    queue = Require(await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("queued", null, queue.Revision), ct));
+    queue = Require(await service.MoveInQueue(org, project.Id, second.Id, owner, new("queued", queueBoard.Id, queue.Revision), ct));
+    Check(queue.Order.QueuedIds.TakeLast(2).SequenceEqual([second.Id, queueBoard.Id]), "A TODO can be inserted ahead of another TODO in the queue");
+    Check((await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("unqueued", null, initialQueueRevision), ct)).Error?.Type == ErrorType.Conflict,
+        "Stale moves cannot overwrite newer queue changes");
+    Check((await service.MoveInQueue(org, project.Id, second.Id, secondPerson.Id, new("finished", null, queue.Revision), ct)).Error?.Type == ErrorType.Forbidden,
+        "Only members with Manage tasks permission can move To-Do in the queue");
+    queue = Require(await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("queued", second.Id, queue.Revision), ct));
+    Check(queue.Order.QueuedIds.TakeLast(2).SequenceEqual([queueBoard.Id, second.Id]), "Reordering a queued TODO keeps one entry and updates its position");
+    queue = Require(await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("finished", null, queue.Revision), ct));
+    var savedQueue = Require(await service.GetQueue(org, project.Id, secondPerson.Id, ct));
+    Check(savedQueue.Order.FinishedIds[0] == queueBoard.Id && !savedQueue.Order.QueuedIds.Contains(queueBoard.Id), "The Finished section is persisted and shared");
+    Check(Require(await service.Get(org, project.Id, queueBoard.Id, owner, ct)).Tasks.Single(item => item.Id == queueTask.Id).Status == "progress",
+        "Moving a TODO to Finished leaves its board task statuses intact");
+    queue = Require(await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("unqueued", null, queue.Revision), ct));
+    Check(!queue.Order.QueuedIds.Contains(queueBoard.Id) && !queue.Order.FinishedIds.Contains(queueBoard.Id), "A manually finished TODO can be moved back to Unqueued");
+    Require(await service.MoveTask(org, project.Id, queueBoard.Id, queueTask.Id, owner, new("done"), ct));
+    Check((await service.MoveInQueue(org, project.Id, queueBoard.Id, owner, new("queued", null, queue.Revision), ct)).Error?.Code == "Todos.AlreadyFinished",
+        "A TODO with all tasks complete stays finished until a task is reopened");
     Require(await service.ChangeAssignee(org, project.Id, first.Id, task.Id, owner, new(secondPerson.Id), ct));
     db.ChangeTracker.Clear();
     var twoAssignees = Require(await service.Get(org, project.Id, first.Id, owner, ct)).Tasks.Single(t => t.Id == task.Id).AssigneeIds;

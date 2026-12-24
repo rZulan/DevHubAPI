@@ -39,8 +39,8 @@ public sealed class ApplicationDbContext(
     public DbSet<ProjectDocument> ProjectDocuments => Set<ProjectDocument>();
 
     public DbSet<BugReport> BugReports => Set<BugReport>();
+    public DbSet<BugReportWorkflow> BugReportWorkflows => Set<BugReportWorkflow>();
     public DbSet<BugCategory> BugCategories => Set<BugCategory>();
-    public DbSet<BugReportPortal> BugReportPortals => Set<BugReportPortal>();
     public DbSet<BugReportAttachment> BugReportAttachments => Set<BugReportAttachment>();
 
     public DbSet<ChatConversation> ChatConversations => Set<ChatConversation>();

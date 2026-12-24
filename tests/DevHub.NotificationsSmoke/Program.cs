@@ -121,13 +121,11 @@ Check(deletedProject.IsSuccess && (await List()).Items.Any(n => n.Kind == "proje
 
 var bugs = scope.ServiceProvider.GetRequiredService<IBugReportsService>();
 var bugScope = new BugScope(orgId, project.Id, ownerId);
-var portal = await bugs.SavePortal(bugScope, true, false, -1, default);
-Check(portal.IsSuccess, "Bug portal activity is recorded");
-var submission = new SubmitBugRequest(Guid.NewGuid(), "reporter@example.test", "Public issue", "A useful reproduction", "Open the page", "Desktop browser", null, "medium", []);
-var receipt = await bugs.SubmitPublic(portal.Value!.Token, submission, default);
-Check(receipt.IsSuccess && (await List()).Items.Any(n => n.Kind == "bug-created" && n.ActorName == "Public reporter"), "Public bug reports notify project members");
+var submission = new SubmitBugRequest(Guid.NewGuid(), "Team issue", "A useful reproduction", "Open the page", "Desktop browser", null, "medium", []);
+var receipt = await bugs.SubmitTeam(bugScope, submission, default);
+Check(receipt.IsSuccess && (await List()).Items.Any(n => n.Kind == "bug-created" && n.ActorName == "Smoke Owner"), "Team issue reports notify project members");
 var beforeRetry = await db.UserNotifications.CountAsync();
-await bugs.SubmitPublic(portal.Value.Token, submission, default);
+await bugs.SubmitTeam(bugScope, submission, default);
 Check(await db.UserNotifications.CountAsync() == beforeRetry, "Retried bug submissions do not duplicate notifications");
 var report = await db.BugReports.SingleAsync(r => r.Reference == receipt.Value!.Reference);
 var triage = await bugs.Triage(bugScope, report.Id, new(report.Revision, "triaged", "high", null, "Private triage details"), default);

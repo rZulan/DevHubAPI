@@ -13,11 +13,12 @@ public sealed class BugReport : BaseEntity
     public string Description { get; private set; } = "";
     public string Steps { get; private set; } = "";
     public string Environment { get; private set; } = "";
-    public string Source { get; private set; } = "public";
+    public string Source { get; private set; } = "team";
     public string Status { get; private set; } = "new";
     public string Priority { get; private set; } = "medium";
     public Guid? CategoryId { get; private set; }
     public string InternalNotes { get; private set; } = "";
+    public bool Archived { get; private set; }
     public int Revision { get; private set; }
     public List<BugReportAttachment> Attachments { get; private set; } = [];
 
@@ -32,6 +33,29 @@ public sealed class BugReport : BaseEntity
     public void Triage(string status, string priority, Guid? categoryId, string internalNotes, DateTimeOffset now)
     {
         Status = status; Priority = priority; CategoryId = categoryId; InternalNotes = internalNotes.Trim(); Revision++; MarkUpdated(now);
+    }
+    public void SetArchived(bool archived, DateTimeOffset now)
+    {
+        Archived = archived;
+        Revision++;
+        MarkUpdated(now);
+    }
+}
+
+public sealed class BugReportWorkflow
+{
+    private BugReportWorkflow() { }
+    public Guid ProjectId { get; private set; }
+    public string StatusesJson { get; private set; } = "[]";
+    public int Revision { get; private set; }
+
+    public static BugReportWorkflow Create(Guid projectId, string statusesJson) =>
+        new() { ProjectId = projectId, StatusesJson = statusesJson };
+
+    public void Update(string statusesJson)
+    {
+        StatusesJson = statusesJson;
+        Revision++;
     }
 }
 
@@ -59,6 +83,7 @@ public sealed class BugCategory
     public void Update(string name, bool archived) {Name = name.Trim(); NormalizedName = Name.ToUpperInvariant(); Archived = archived;}
 }
 
+// Retain the retired portal table in the EF model without exposing it through the application.
 public sealed class BugReportPortal
 {
     private BugReportPortal() { }
@@ -66,6 +91,4 @@ public sealed class BugReportPortal
     public string Token { get; private set; } = "";
     public bool Enabled { get; private set; }
     public int Revision { get; private set; }
-    public static BugReportPortal Create(Guid projectId, string token) => new() {ProjectId = projectId, Token = token, Enabled = true};
-    public void Update(bool enabled, string? token = null) {Enabled = enabled; if (token is not null) Token = token; Revision++;}
 }

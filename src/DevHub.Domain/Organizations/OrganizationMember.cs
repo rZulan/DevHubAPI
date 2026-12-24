@@ -30,6 +30,8 @@ public sealed class OrganizationMember
     public string? PersonalDashboardLayoutJson { get; private set; }
     public DateTimeOffset? PersonalDashboardSavedAtUtc { get; private set; }
     public int? PersonalDashboardWidgetGap { get; private set; }
+    public string? PersonalCalendarJson { get; private set; }
+    public int PersonalCalendarRevision { get; private set; }
     /// <summary>The workshop color scheme this member chose for themselves.</summary>
     public string ColorSchemeId { get; private set; } = OrganizationColorScheme.DefaultId;
     public IReadOnlyCollection<OrganizationMemberRole> RoleAssignments => _roleAssignments;

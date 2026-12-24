@@ -1,7 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Net;
 using System.Security.Claims;
-using DevHub.Api.BugReports;
 using DevHub.Api.Security;
 using DevHub.Application.Authentication.Commands.Login;
 using Microsoft.AspNetCore.Http.Features;
@@ -38,7 +37,6 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
     ["Security:Limits:ConcurrentUploads"] = "1",
     ["Security:Workshop:SavesPerMinute"] = "2",
 });
-builder.Services.AddBugReportRateLimiting();
 builder.Services.AddRequestSecurity(builder.Configuration);
 builder.Services.AddProblemDetails();
 builder.Services.AddControllers().ConfigureApplicationPartManager(parts => parts.ApplicationParts.Clear())

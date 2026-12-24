@@ -34,6 +34,27 @@ internal static class OrganizationPermissionPersistenceChecks
         team.AddMember(user.Id, now);
         await db.SaveChangesAsync();
 
+        var personal = await service.GetPersonalCalendar(organization.Id, user.Id, default);
+        var ownerCalendar = await service.GetPersonalCalendar(organization.Id, organization.OwnerUserId, default);
+        var sharedCalendar = await service.Get(organization.Id, project.Id, organization.OwnerUserId, "calendar", default);
+        Check(personal.Value is {Revision: 0, Document: null}, "New members start with an empty personal calendar");
+        using var privateDocument = JsonDocument.Parse(documents["calendar"].GetRawText().Replace("Release", "Private appointment"));
+        var savedPersonal = await service.SavePersonalCalendar(organization.Id, user.Id, new(0, privateDocument.RootElement), default);
+        Check(savedPersonal.Value?.Revision == 1, "Members can save their own calendar without Manage calendar permission");
+        var reloaded = await service.GetPersonalCalendar(organization.Id, user.Id, default);
+        Check(reloaded.Value?.Document?.GetRawText() == privateDocument.RootElement.GetRawText(), "Personal calendar round trips through SQL");
+        var ownerAfter = await service.GetPersonalCalendar(organization.Id, organization.OwnerUserId, default);
+        var sharedAfter = await service.Get(organization.Id, project.Id, organization.OwnerUserId, "calendar", default);
+        Check(ownerAfter.Value?.Revision == ownerCalendar.Value?.Revision && ownerAfter.Value?.Document?.GetRawText() == ownerCalendar.Value?.Document?.GetRawText()
+            && sharedAfter.Value?.Revision == sharedCalendar.Value?.Revision && sharedAfter.Value?.Document?.GetRawText() == sharedCalendar.Value?.Document?.GetRawText(),
+            "Personal saves leave the owner's calendar and the shared project calendar independent");
+        Check((await service.SavePersonalCalendar(organization.Id, user.Id, new(0, privateDocument.RootElement), default)).Error?.Type == ErrorType.Conflict,
+            "Stale personal calendar writes are rejected");
+        var outsider = Guid.NewGuid();
+        Check((await service.GetPersonalCalendar(organization.Id, outsider, default)).Error?.Type == ErrorType.NotFound
+            && (await service.SavePersonalCalendar(organization.Id, outsider, new(0, privateDocument.RootElement), default)).Error?.Type == ErrorType.NotFound,
+            "Non-members cannot read or write a personal calendar in the organization");
+
         var connections = services.GetRequiredService<IProjectConnections>();
         var connectionTools = services.GetRequiredService<IConnectionTools>();
         var scope = new ConnectionScope(project.OrganizationId, project.Id, user.Id);

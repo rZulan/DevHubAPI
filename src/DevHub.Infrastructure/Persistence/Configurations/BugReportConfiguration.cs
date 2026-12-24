@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace DevHub.Infrastructure.Persistence.Configurations;
 
-internal sealed class BugReportConfiguration : IEntityTypeConfiguration<BugReport>, IEntityTypeConfiguration<BugReportAttachment>, IEntityTypeConfiguration<BugCategory>, IEntityTypeConfiguration<BugReportPortal>
+internal sealed class BugReportConfiguration : IEntityTypeConfiguration<BugReport>, IEntityTypeConfiguration<BugReportAttachment>, IEntityTypeConfiguration<BugCategory>, IEntityTypeConfiguration<BugReportPortal>, IEntityTypeConfiguration<BugReportWorkflow>
 {
     public void Configure(EntityTypeBuilder<BugReport> builder)
     {
@@ -35,6 +35,14 @@ internal sealed class BugReportConfiguration : IEntityTypeConfiguration<BugRepor
     {
         builder.ToTable("BugReportPortals"); builder.HasKey(x => x.ProjectId); builder.Property(x => x.ProjectId).ValueGeneratedNever();
         builder.Property(x => x.Token).HasMaxLength(64).IsRequired(); builder.HasIndex(x => x.Token).IsUnique(); builder.Property(x => x.Revision).IsConcurrencyToken();
+        builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+    }
+    public void Configure(EntityTypeBuilder<BugReportWorkflow> builder)
+    {
+        builder.ToTable("BugReportWorkflows");
+        builder.HasKey(x => x.ProjectId);
+        builder.Property(x => x.StatusesJson).IsRequired();
+        builder.Property(x => x.Revision).IsConcurrencyToken();
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
     }
 }

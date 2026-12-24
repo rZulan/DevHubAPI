@@ -22,7 +22,6 @@ public static class OrganizationPermissions
     public const string ManageWiki = "Manage wiki";
     public const string ManageBugReports = "Manage bug reports";
     public const string ReportIssues = "Report issues";
-    public const string ManageIssuePortal = "Manage issue portal";
     public const string ManageRoadmap = "Manage roadmap";
     public const string ManageDashboard = "Manage dashboard";
     public const string ManageInvites = "Manage invites";
@@ -65,7 +64,6 @@ public static class OrganizationPermissions
         ManageWiki,
         ManageBugReports,
         ReportIssues,
-        ManageIssuePortal,
         ManageRoadmap,
         ManageDashboard,
         ManageInvites

@@ -28,7 +28,7 @@ RTK Query already shares identical requests between mounted subscribers. Removin
 
 - **SignalR:** presence status transitions, offline notifications, and small dashboard-publication notifications. Use a snapshot when joining or reconnecting, then apply deltas. Dashboard events invalidate the organization's cached REST response; publication bursts are coalesced.
 - **Heartbeat:** temporary HTTP presence renewal and snapshots only while the workshop connection is unavailable. Normal interval is randomized between 40 and 50 seconds after each fallback round; each request has a 10-second timeout. No recurring application heartbeat runs on a healthy socket. Transport-level SignalR keepalives still operate.
-- **REST and the query cache:** authoritative reads and durable mutations for organizations, membership, roles, teams, projects, TODOs and dashboards. Fallback refreshes subscribed dashboard data while the page is visible; reconnect also refreshes it to recover missed notifications.
+- **REST and the query cache:** authoritative reads and durable mutations for organizations, membership, roles, teams, projects, To-Do and dashboards. Fallback refreshes subscribed dashboard data while the page is visible; reconnect also refreshes it to recover missed notifications.
 - **Future collaborative updates:** publish scoped entity/version invalidations after committed changes. Do not send full project/member/task lists or broadcast unchanged data on every heartbeat. Do not broadcast project-private changes to a whole organization without checking project visibility.
 
 ## Remaining scaling limits

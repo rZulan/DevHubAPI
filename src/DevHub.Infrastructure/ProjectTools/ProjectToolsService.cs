@@ -4,15 +4,46 @@ using DevHub.Application.Common;
 using DevHub.Application.Ideas;
 using DevHub.Application.ProjectTools;
 using DevHub.Domain.Organizations;
+using DevHub.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 
 namespace DevHub.Infrastructure.ProjectTools;
 
-internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeasService ideas, IOrganizationRepository organizations,
+internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeasService ideas, IOrganizationRepository organizations, ApplicationDbContext db,
     DevHub.Application.Workshops.WorkshopLimits limits, DevHub.Application.Workshops.IWorkshopUsage usage) : IProjectToolsService
 {
     private static readonly Error Missing = new("Tools.NotFound", "The project tool was not found.", ErrorType.NotFound);
     private static readonly Error Conflict = new("Tools.Conflict", "Another session saved changes. Reload before editing again.", ErrorType.Conflict);
+    private static readonly Error CalendarMissing = new("Calendar.NotFound", "The personal calendar was not found.", ErrorType.NotFound);
     private static bool Known(string tool) => tool is "erd" or "sdlc" or "notes" or "wiki" or "calendar" or "uml";
+
+    public async Task<Result<ToolDocumentResponse>> GetPersonalCalendar(Guid organizationId, Guid userId, CancellationToken ct)
+    {
+        var calendar = await db.Set<OrganizationMember>().AsNoTracking()
+            .Where(member => member.OrganizationId == organizationId && member.UserId == userId)
+            .Select(member => new {member.PersonalCalendarRevision, member.PersonalCalendarJson})
+            .SingleOrDefaultAsync(ct);
+        if (calendar is null) return Result<ToolDocumentResponse>.Failure(CalendarMissing);
+
+        return Result<ToolDocumentResponse>.Success(new(calendar.PersonalCalendarRevision,
+            calendar.PersonalCalendarJson is { } json ? JsonSerializer.Deserialize<JsonElement>(json) : null));
+    }
+
+    public async Task<Result<ToolDocumentResponse>> SavePersonalCalendar(Guid organizationId, Guid userId, SaveToolDocumentRequest request, CancellationToken ct)
+    {
+        if (request.Revision is < 0 or int.MaxValue || !ToolDocumentValidation.Valid("calendar", request.Document))
+            return Result<ToolDocumentResponse>.Failure(new("Tools.Invalid", "The calendar contains invalid events or exceeds the supported size.", ErrorType.Validation));
+
+        var member = db.Set<OrganizationMember>().Where(row => row.OrganizationId == organizationId && row.UserId == userId);
+        var json = request.Document.GetRawText();
+        var revision = request.Revision + 1;
+        var updated = await member.Where(row => row.PersonalCalendarRevision == request.Revision)
+            .ExecuteUpdateAsync(update => update.SetProperty(row => row.PersonalCalendarJson, json)
+                .SetProperty(row => row.PersonalCalendarRevision, revision), ct);
+        if (updated == 1) return Result<ToolDocumentResponse>.Success(new(revision, request.Document));
+
+        return Result<ToolDocumentResponse>.Failure(await member.AnyAsync(ct) ? Conflict : CalendarMissing);
+    }
     public async Task<Result<ToolDocumentResponse>> Get(Guid organizationId, Guid projectId, Guid userId, string tool, CancellationToken ct)
     {
         if (!Known(tool) || !await ideas.CanView(organizationId, projectId, userId, ct)) return Result<ToolDocumentResponse>.Failure(Missing);
