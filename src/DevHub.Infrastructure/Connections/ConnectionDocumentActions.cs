@@ -386,7 +386,7 @@ internal static partial class ConnectionDocumentActions
                 var symbol = Arg(action, "symbol");
                 var relation = action.Kind == "add-uml-relationship";
                 var added = NewUmlItem(symbol, Optional(action, "text") ?? (relation ? "" : symbol), items.Count, relation);
-                if (relation) added["connection"] = NewUmlConnection(Find(items, Arg(action, "startId")), Find(items, Arg(action, "endId")));
+                if (relation) added["connection"] = NewUmlConnection(items, Find(items, Arg(action, "startId")), Find(items, Arg(action, "endId")));
                 items.Add(added);
                 diagram["updatedAt"] = now.ToString("O");
                 return new(true, new(relation ? "uml-relationship" : "uml-element", Text(added, "id"), action.Target.Id));
@@ -402,7 +402,7 @@ internal static partial class ConnectionDocumentActions
             "set-text" => Set(item, "text", Optional(action, "text") ?? ""), "hide" => Set(item, "hidden", true), "show" => Set(item, "hidden", false),
             "lock" => Set(item, "locked", true), "unlock" => Set(item, "locked", false), "delete" => items.Remove(item),
             "set-relation-type" => Set(item, "umlSymbol", Arg(action, "symbol")),
-            "reattach" => ReattachUml(item, Find(items, Arg(action, "startId")), Find(items, Arg(action, "endId"))),
+            "reattach" => ReattachUml(items, item, Find(items, Arg(action, "startId")), Find(items, Arg(action, "endId"))),
             "reverse-relation" => ReverseUml(item),
             "set-guard" => Set(UmlConnection(item), "guard", Optional(action, "guard") ?? ""),
             "set-effect" => Set(UmlConnection(item), "effect", Optional(action, "effect") ?? ""),
@@ -474,18 +474,57 @@ internal static partial class ConnectionDocumentActions
         ["letterSpacing"] = 0, ["lineHeight"] = 1.2, ["textIndent"] = 0
     };
 
-    private static JsonObject UmlEndpoint(JsonObject item, string side) => new() { ["shapeId"] = Text(item, "id"), ["side"] = side, ["offset"] = 0.5 };
+    private static bool IsCircularUmlShape(JsonObject item) =>
+        Text(item, "umlSymbol") is "initial" or "final" or "flow-final" or "history" or "deep-history"
+            or "provided-interface" or "entry-point" or "exit-point" or "junction";
 
-    private static JsonObject NewUmlConnection(JsonObject from, JsonObject to) => new()
+    private static JsonObject UmlEndpoint(JsonArray items, JsonObject shape, string preferredSide,
+        JsonObject? previousRelation = null, JsonObject? reserved = null)
     {
-        ["start"] = UmlEndpoint(from, "right"), ["end"] = UmlEndpoint(to, "left"), ["routing"] = "straight", ["bends"] = new JsonArray(),
-        ["sourceMultiplicity"] = "", ["targetMultiplicity"] = "", ["sourceRole"] = "", ["targetRole"] = "", ["guard"] = "", ["number"] = null
-    };
+        var shapeId = Text(shape, "id");
+        var side = preferredSide;
+        if (IsCircularUmlShape(shape))
+        {
+            HashSet<string> used = [];
+            void Reserve(JsonNode? endpoint)
+            {
+                if (Text(endpoint, "shapeId") == shapeId && Text(endpoint, "side") is { } occupied)
+                    used.Add(occupied);
+            }
+            Reserve(reserved);
+            foreach (var item in items.OfType<JsonObject>())
+            {
+                if (ReferenceEquals(item, previousRelation) || item["connection"] is not JsonObject relation) continue;
+                Reserve(relation["start"]);
+                Reserve(relation["end"]);
+            }
+            string[] preferences = [preferredSide, "top", "bottom", "left", "right"];
+            side = preferences.FirstOrDefault(candidate => !used.Contains(candidate))
+                ?? throw new ArgumentException("This UML circle already has a connection on all four sides.");
+        }
+        return new() { ["shapeId"] = shapeId, ["side"] = side, ["offset"] = 0.5 };
+    }
 
-    private static bool ReattachUml(JsonObject item, JsonObject from, JsonObject to)
+    private static JsonObject NewUmlConnection(JsonArray items, JsonObject from, JsonObject to)
     {
-        if (item["connection"] is not JsonObject connection) return Set(item, "connection", NewUmlConnection(from, to));
-        return Set(connection, "start", UmlEndpoint(from, "right")) | Set(connection, "end", UmlEndpoint(to, "left"));
+        var start = UmlEndpoint(items, from, "right");
+        var end = UmlEndpoint(items, to, "left", reserved: start);
+        return new()
+        {
+            ["start"] = start, ["end"] = end,
+            ["routing"] = IsCircularUmlShape(from) || IsCircularUmlShape(to) ? "orthogonal" : "straight", ["bends"] = new JsonArray(),
+            ["sourceMultiplicity"] = "", ["targetMultiplicity"] = "", ["sourceRole"] = "", ["targetRole"] = "", ["guard"] = "", ["number"] = null
+        };
+    }
+
+    private static bool ReattachUml(JsonArray items, JsonObject item, JsonObject from, JsonObject to)
+    {
+        if (item["connection"] is not JsonObject connection) return Set(item, "connection", NewUmlConnection(items, from, to));
+        var startSide = Text(connection["start"], "shapeId") == Text(from, "id") ? Text(connection["start"], "side") : null;
+        var endSide = Text(connection["end"], "shapeId") == Text(to, "id") ? Text(connection["end"], "side") : null;
+        var start = UmlEndpoint(items, from, startSide ?? "right", item);
+        var end = UmlEndpoint(items, to, endSide ?? "left", item, start);
+        return Set(connection, "start", start) | Set(connection, "end", end);
     }
 
     private static bool ReverseUml(JsonObject item)
@@ -498,6 +537,10 @@ internal static partial class ConnectionDocumentActions
             connection[end] = previous;
         }
         if (connection["bends"] is JsonArray bends) connection["bends"] = new JsonArray(bends.Reverse().Select(bend => bend?.DeepClone()).ToArray());
+        var startMarker = connection["startMarker"]?.DeepClone();
+        var endMarker = connection["endMarker"]?.DeepClone();
+        if (endMarker is null) connection.Remove("startMarker"); else connection["startMarker"] = endMarker;
+        if (startMarker is null) connection.Remove("endMarker"); else connection["endMarker"] = startMarker;
         return true;
     }
 

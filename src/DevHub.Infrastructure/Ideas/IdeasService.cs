@@ -101,7 +101,7 @@ internal sealed class IdeasService(ApplicationDbContext db, IOrganizationReposit
                 if (StyleText("fontFamily") is not { } font || !AllowedFonts.Contains(font)
                     || !StyleNumber("fontSize", 1, 1000) || !StyleNumber("letterSpacing", -20, 100)
                     || !StyleNumber("lineHeight", 0.5, 5) || !StyleNumber("textIndent", -500, 500)
-                    || StyleText("textAlign") is not ("left" or "center" or "right")
+                    || StyleText("textAlign") is not ("left" or "center" or "right" or "justify")
                     || !(StyleText("textColor") == "auto" || StyleText("textColor") is { } textColor && Regex.IsMatch(textColor, "^#[0-9a-fA-F]{6}$"))) return false;
                 foreach (var flag in new[] { "bold", "italic", "underline", "strikethrough" })
                     if (!style.TryGetProperty(flag, out var value) || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
@@ -118,7 +118,7 @@ internal sealed class IdeasService(ApplicationDbContext db, IOrganizationReposit
                 || !OptionalBoolean("flipHorizontal") || !OptionalBoolean("flipVertical")
                 || !OptionalNumber("letterSpacing", -20, 100) || !OptionalNumber("lineHeight", 0.5, 5) || !OptionalNumber("textIndent", -500, 500)) return false;
             if (Text("appearance") is not ("fill" or "outlined") || Text("outlineStyle") is not ("solid" or "dashed" or "dotted" or "double" or "none")
-                || Text("textAlign") is not ("left" or "center" or "right") || Text("verticalAlign") is not ("top" or "center" or "bottom")
+                || Text("textAlign") is not ("left" or "center" or "right" or "justify") || Text("verticalAlign") is not ("top" or "center" or "bottom")
                 || Text("fontFamily") is not { } fontFamily || !AllowedFonts.Contains(fontFamily)) return false;
             if (!Color("fillColor") || !Color("outlineColor") || !(Text("textColor") == "auto" || Color("textColor"))
                 || Text("text") is not { Length: <= 100000 } || (Text("noteHeader") ?? "").Length > 10000 || (Text("noteBody") ?? "").Length > 100000

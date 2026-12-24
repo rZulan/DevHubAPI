@@ -47,6 +47,29 @@ internal static class ConnectionAdapterChecks
         Check(connected.GetProperty("start").GetProperty("shapeId").GetString() == project.Id, "UML relationship reversal swaps its endpoints");
         await Apply(user, "delete");
         Check((await Load("uml")).GetProperty("diagrams")[0].GetProperty("items").GetArrayLength() == 1, "UML element deletion cleans attached relationships");
+
+        var circle = await Create(diagram, "add-element", ("symbol", "flow-final"), ("text", "Stop"));
+        var arrows = new List<ConnectionNodeRef>();
+        for (var i = 0; i < 4; i++)
+        {
+            var target = i % 2 == 0 ? (Start: circle, End: project) : (Start: project, End: circle);
+            arrows.Add(await Create(diagram, "add-uml-relationship", ("symbol", "directed"),
+                ("startId", target.Start.Id!), ("endId", target.End.Id!)));
+        }
+        var uml = (await Load("uml")).GetProperty("diagrams")[0].GetProperty("items");
+        var circlePorts = uml.EnumerateArray().Where(item => item.TryGetProperty("connection", out _))
+            .SelectMany(item => new[] { item.GetProperty("connection").GetProperty("start"), item.GetProperty("connection").GetProperty("end") })
+            .Where(endpoint => endpoint.GetProperty("shapeId").GetString() == circle.Id)
+            .Select(endpoint => (Side: endpoint.GetProperty("side").GetString(), Offset: endpoint.GetProperty("offset").GetDouble()))
+            .ToArray();
+        Check(circlePorts.Length == 4 && circlePorts.Select(port => port.Side).ToHashSet().SetEquals(["top", "right", "bottom", "left"])
+            && circlePorts.All(port => port.Offset == 0.5), "UML circles reserve exactly one attachment at each side midpoint");
+        var extra = await adapters.Execute(scope, new(Guid.NewGuid(), diagram, "add-uml-relationship",
+            new Dictionary<string, string> { ["symbol"] = "directed", ["startId"] = circle.Id!, ["endId"] = project.Id! }), ct);
+        Check(!extra.IsSuccess && extra.Error!.Description.Contains("all four sides"), "A fifth connection to a UML circle is rejected");
+        await Apply(arrows[0], "reattach", ("startId", circle.Id!), ("endId", project.Id!));
+        await Apply(arrows[0], "delete");
+        await Create(diagram, "add-uml-relationship", ("symbol", "directed"), ("startId", circle.Id!), ("endId", project.Id!));
     }
 
     private static T Require<T>(Result<T> result) => result.IsSuccess ? result.Value! : throw new InvalidOperationException(result.Error!.Description);

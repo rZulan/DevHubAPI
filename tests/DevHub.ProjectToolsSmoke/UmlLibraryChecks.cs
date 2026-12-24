@@ -13,6 +13,16 @@ internal static class UmlLibraryChecks
         var themed = original.DeepClone();
         themed["diagrams"]![0]!["items"]![0]!["themeColors"] = JsonNode.Parse("""{"light":{"fillColor":"#ffff00"},"dark":{"outlineColor":"#ffffff"}}""");
         if (!Valid(themed)) throw new Exception("Valid light and dark UML colors rejected");
+        var justified = original.DeepClone();
+        var justifiedShape = justified["diagrams"]![0]!["items"]![0]!;
+        justifiedShape["textAlign"] = "justify";
+        justifiedShape["noteBodyStyle"]!["textAlign"] = "justify";
+        if (!Valid(justified)) throw new Exception("Valid justified text alignment rejected");
+        var styled = original.DeepClone();
+        var styledLine = styled["diagrams"]![0]!["items"]![2]!["connection"]!;
+        styledLine["startMarker"] = "none"; styledLine["endMarker"] = "circle";
+        styledLine["markerScale"] = 1.5; styledLine["opacity"] = .6; styledLine["orthogonalBends"] = true;
+        if (!Valid(styled)) throw new Exception("Valid connector styles rejected");
         foreach (var change in new Action<JsonNode>[] {
             d => d["version"] = 2, d => d["diagrams"]![0]!["name"] = " ", d => d["diagrams"]![0]!["type"] = "unknown",
             d => d["diagrams"]![1]!["id"] = "diagram-one", d => d["diagrams"]![0]!["updatedAt"] = "invalid",
@@ -23,6 +33,10 @@ internal static class UmlLibraryChecks
             d => d["diagrams"]![0]!["items"]![2]!["connection"]!["routing"] = "unknown",
             d => d["diagrams"]![0]!["items"]![2]!["connection"]!["number"] = 1.5,
             d => d["diagrams"]![0]!["items"]![2]!["connection"]!["effect"] = 42,
+            d => d["diagrams"]![0]!["items"]![2]!["connection"]!["startMarker"] = "custom",
+            d => d["diagrams"]![0]!["items"]![2]!["connection"]!["markerScale"] = 4,
+            d => d["diagrams"]![0]!["items"]![2]!["connection"]!["opacity"] = -1,
+            d => d["diagrams"]![0]!["items"]![2]!["connection"]!["orthogonalBends"] = "true",
             d => d["diagrams"]![0]!["items"]![0]!["locked"] = "false",
             d => d["diagrams"]![0]!["items"]![0]!["themeColors"] = JsonNode.Parse("""{"system":{"outlineColor":"#000000"}}"""),
             d => d["diagrams"]![0]!["items"]![0]!["themeColors"] = JsonNode.Parse("""{"dark":{"outlineColor":"purple"}}"""),

@@ -8,6 +8,7 @@ public static class UmlLibraryValidation
     private static readonly HashSet<string> Types = ["class", "sequence", "use-case", "activity", "state-machine", "component", "deployment", "object", "package", "communication", "timing", "interaction-overview", "composite-structure", "profile"];
     private static readonly HashSet<string> Symbols = ["class", "interface", "enumeration", "actor", "use-case", "boundary", "lifeline", "activation", "fragment", "action", "initial", "final", "flow-final", "decision", "fork", "state", "history", "deep-history", "terminate", "component", "node", "object", "package", "port", "timing", "stereotype", "association", "directed", "generalization", "realization", "dependency", "aggregation", "composition", "include", "extend", "sync", "async", "reply", "note", "constraint", "provided-interface", "required-interface", "artifact", "junction", "entry-point", "exit-point", "send-signal", "accept-event", "time-event", "region", "destruction", "create-message", "destroy-message", "note-link", "extension", "containment"];
     private static readonly HashSet<string> Connectors = ["association", "directed", "generalization", "realization", "dependency", "aggregation", "composition", "include", "extend", "sync", "async", "reply", "create-message", "destroy-message", "note-link", "extension", "containment"];
+    private static readonly HashSet<string> LineMarkers = ["none", "arrow", "filled-arrow", "triangle", "diamond", "filled-diamond", "circle"];
     private static string? Text(JsonElement value, string key) => value.TryGetProperty(key,out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() : null;
     public static bool Valid(JsonElement value)
     {
@@ -62,6 +63,11 @@ public static class UmlLibraryValidation
     private static bool ValidConnection(JsonElement value,Dictionary<string,JsonElement> items,string id)
     {
         if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty("start",out var start) || !Endpoint(start,items,id) || !value.TryGetProperty("end",out var end) || !Endpoint(end,items,id) || Text(value,"routing") is not ("straight" or "orthogonal" or "curve") || !value.TryGetProperty("bends",out var bends) || bends.ValueKind != JsonValueKind.Array || bends.GetArrayLength() > 32 || !bends.EnumerateArray().All(Point)) return false;
+        if (value.TryGetProperty("orthogonalBends", out var orthogonal) && orthogonal.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return false;
+        foreach (var endKey in new[] { "startMarker", "endMarker" })
+            if (value.TryGetProperty(endKey, out _) && (Text(value, endKey) is not { } marker || !LineMarkers.Contains(marker))) return false;
+        if (value.TryGetProperty("markerScale", out _) && !Number(value, "markerScale", .5, 3)) return false;
+        if (value.TryGetProperty("opacity", out _) && !Number(value, "opacity", 0, 1)) return false;
         foreach (var key in new[] {"sourceMultiplicity","targetMultiplicity","sourceRole","targetRole","guard"})
             if (Text(value,key) is not { } content || content.Length > (key == "guard" ? 500 : 100)) return false;
         if (value.TryGetProperty("effect",out _) && Text(value,"effect") is not {Length: <= 2000}) return false;
