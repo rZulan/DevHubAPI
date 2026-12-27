@@ -17,7 +17,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222032957_AddTodoQueueLayout";
+    public override string LastMigrationId => "20261226160004_AddDesktopSignInCodes";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -27,6 +27,34 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
             .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
         SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
+
+        modelBuilder.Entity("DevHub.Domain.Authentication.DesktopSignInCode", b =>
+            {
+                b.Property<string>("CodeHash")
+                    .HasMaxLength(64)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(64)");
+
+                b.Property<string>("Challenge")
+                    .IsRequired()
+                    .HasMaxLength(43)
+                    .IsUnicode(false)
+                    .HasColumnType("varchar(43)");
+
+                b.Property<DateTimeOffset>("ExpiresAtUtc")
+                    .HasColumnType("datetimeoffset");
+
+                b.Property<Guid>("UserId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("CodeHash");
+
+                b.HasIndex("ExpiresAtUtc");
+
+                b.HasIndex("UserId");
+
+                b.ToTable("DesktopSignInCodes");
+            });
 
         modelBuilder.Entity("DevHub.Domain.Authentication.ExternalAccount", b =>
             {
@@ -1027,7 +1055,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
 
                         t.HasCheckConstraint("CK_ProjectDocuments_Revision", "[Revision] >= 0");
 
-                        t.HasCheckConstraint("CK_ProjectDocuments_ToolType", "[ToolType] IN ('ideas', 'erd', 'ui-editor', 'sdlc', 'notes', 'wiki', 'calendar', 'state-machine', 'uml-class', 'uml-sequence', 'uml-use-case', 'uml-activity', 'uml', 'todo-queue')");
+                        t.HasCheckConstraint("CK_ProjectDocuments_ToolType", "[ToolType] IN ('ideas', 'erd', 'ui-editor', 'sdlc', 'notes', 'wiki', 'calendar', 'state-machine', 'uml-class', 'uml-sequence', 'uml-use-case', 'uml-activity', 'uml', 'todo-queue', 'todo-calendar-rules')");
                     });
             });
 
@@ -1520,6 +1548,15 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("ExpiresAtUtc");
 
                 b.ToTable("WorkshopUsageBuckets");
+            });
+
+        modelBuilder.Entity("DevHub.Domain.Authentication.DesktopSignInCode", b =>
+            {
+                b.HasOne("DevHub.Domain.Users.User", null)
+                    .WithMany()
+                    .HasForeignKey("UserId")
+                    .OnDelete(DeleteBehavior.Cascade)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("DevHub.Domain.Authentication.ExternalAccount", b =>

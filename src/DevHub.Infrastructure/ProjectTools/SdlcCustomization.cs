@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DevHub.Infrastructure.Connections;
 
 namespace DevHub.Infrastructure.ProjectTools;
 
@@ -9,7 +10,7 @@ internal static class SdlcCustomization
     {
         var normalized = JsonNode.Parse(draft.GetRawText())!.AsObject();
         // Setup options and older inactive progress are owned by the saved roadmap.
-        foreach (var property in new[] { "roadmapId", "connectToTodo", "modelStates" })
+        foreach (var property in new[] { "roadmapId", "connectToTodo", "modelStates", BuiltInConnectionRules.SdlcRulesProperty, BuiltInConnectionRules.SdlcDefinitionProperty })
             if (prior.TryGetProperty(property, out var previous))
                 normalized[property] = JsonNode.Parse(previous.GetRawText());
             else

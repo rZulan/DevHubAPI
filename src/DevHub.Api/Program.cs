@@ -12,6 +12,10 @@ using Microsoft.AspNetCore.SignalR;
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddRequestSecurity(builder.Configuration);
+builder.Services.AddHttpClient("mobile-oauth", client => client.Timeout = TimeSpan.FromSeconds(6))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<MobileGoogleSignIn>();
+builder.Services.AddSingleton<MobileGitHubSignIn>();
 var platformAdmin = new PlatformAdminAccess(builder.Configuration);
 builder.Services.AddSingleton(platformAdmin);
 builder.Services.AddAuthorization(options => options.AddPolicy(PlatformAdminAccess.Policy, platformAdmin.ConfigurePolicy));

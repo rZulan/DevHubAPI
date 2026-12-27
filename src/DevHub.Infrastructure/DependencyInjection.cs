@@ -1,5 +1,4 @@
 using System.Text;
-using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
 using System.IdentityModel.Tokens.Jwt;
@@ -62,6 +61,8 @@ public static class DependencyInjection
         services.AddScoped<DevHub.Application.BugReports.IBugReportsService, DevHub.Infrastructure.BugReports.BugReportsService>();
         services.AddScoped<IExternalAccountRepository, ExternalAccountRepository>();
         services.AddScoped<IRefreshTokenRepository, RefreshTokenRepository>();
+        services.AddScoped<IDesktopSignInCodeRepository, DesktopSignInCodeRepository>();
+        services.AddScoped<DevHub.Application.Authentication.DesktopSignInService>();
         services.AddScoped<IOrganizationRepository, OrganizationRepository>();
         services.AddScoped<ITeamRepository, TeamRepository>();
         services.AddScoped<IProjectRepository, ProjectRepository>();
@@ -78,6 +79,7 @@ public static class DependencyInjection
         services.AddScoped<ConnectionAuthorization>();
         services.AddScoped<ConnectionExecutionContext>();
         services.AddScoped<IProjectConnections, ProjectConnections>();
+        services.AddScoped<IBuiltInConnectionRules, BuiltInConnectionRules>();
         services.AddScoped<IConnectionEvents, ConnectionEvents>();
         services.AddScoped<IConnectionTools, ConnectionTools>();
         services.AddScoped<ConnectionCalendarSchedule>();
@@ -303,61 +305,9 @@ public static class DependencyInjection
         return string.IsNullOrWhiteSpace(value) ? "not-configured" : value;
     }
 
-    private static async Task PopulateGitHubClaimsAsync(OAuthCreatingTicketContext context)
-    {
-        using var userRequest = new HttpRequestMessage(
-            HttpMethod.Get,
-            context.Options.UserInformationEndpoint);
-        userRequest.Headers.Authorization = new AuthenticationHeaderValue(
-            "Bearer",
-            context.AccessToken);
-        userRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        userRequest.Headers.UserAgent.ParseAdd("Zhimera");
-
-        using var userResponse = await context.Backchannel.SendAsync(
-            userRequest,
-            context.HttpContext.RequestAborted);
-        userResponse.EnsureSuccessStatusCode();
-        using var userDocument = JsonDocument.Parse(
-            await userResponse.Content.ReadAsStringAsync(context.HttpContext.RequestAborted));
-        var user = userDocument.RootElement;
-
-        var providerUserId = user.GetProperty("id").GetInt64().ToString();
-        var login = user.GetProperty("login").GetString();
-        var displayName = user.TryGetProperty("name", out var nameElement)
-            ? nameElement.GetString()
-            : null;
-        var avatarUrl = user.TryGetProperty("avatar_url", out var avatarElement)
-            ? avatarElement.GetString()
-            : null;
-        var email = await GetVerifiedGitHubEmailAsync(context);
-
-        var identity = (ClaimsIdentity)context.Principal!.Identity!;
-        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, providerUserId));
-        identity.AddClaim(new Claim(ClaimTypes.Name, displayName ?? login ?? providerUserId));
-
-        if (!string.IsNullOrWhiteSpace(login))
-        {
-            identity.AddClaim(new Claim(
-                ExternalAuthenticationConstants.ProviderUsernameClaim,
-                login));
-        }
-
-        if (!string.IsNullOrWhiteSpace(avatarUrl))
-        {
-            identity.AddClaim(new Claim(
-                ExternalAuthenticationConstants.AvatarUrlClaim,
-                avatarUrl));
-        }
-
-        if (!string.IsNullOrWhiteSpace(email))
-        {
-            identity.AddClaim(new Claim(ClaimTypes.Email, email));
-            identity.AddClaim(new Claim(
-                ExternalAuthenticationConstants.EmailVerifiedClaim,
-                bool.TrueString));
-        }
-    }
+    private static Task PopulateGitHubClaimsAsync(OAuthCreatingTicketContext context) =>
+        GitHubSignInProfile.AddClaimsAsync(context.Backchannel, context.Options.UserInformationEndpoint,
+            context.AccessToken!, (ClaimsIdentity)context.Principal!.Identity!, context.HttpContext.RequestAborted);
 
     private static Task HandleRemoteFailureAsync(
         RemoteFailureContext context,
@@ -374,7 +324,8 @@ public static class DependencyInjection
             .Get<string[]>() ?? ["/workshop", "/account/profile", "/account/account"];
 
         if (string.IsNullOrWhiteSpace(returnPath) ||
-            !allowedPaths.Contains(returnPath, StringComparer.Ordinal))
+            (returnPath != ExternalAuthenticationConstants.DesktopReturnPath &&
+             !allowedPaths.Contains(returnPath, StringComparer.Ordinal)))
         {
             returnPath = "/login";
         }
@@ -386,34 +337,5 @@ public static class DependencyInjection
             "oauthError",
             "provider_rejected"));
         return Task.CompletedTask;
-    }
-
-    private static async Task<string?> GetVerifiedGitHubEmailAsync(
-        OAuthCreatingTicketContext context)
-    {
-        using var emailRequest = new HttpRequestMessage(
-            HttpMethod.Get,
-            "https://api.github.com/user/emails");
-        emailRequest.Headers.Authorization = new AuthenticationHeaderValue(
-            "Bearer",
-            context.AccessToken);
-        emailRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        emailRequest.Headers.UserAgent.ParseAdd("Zhimera");
-
-        using var emailResponse = await context.Backchannel.SendAsync(
-            emailRequest,
-            context.HttpContext.RequestAborted);
-        emailResponse.EnsureSuccessStatusCode();
-        using var emailDocument = JsonDocument.Parse(
-            await emailResponse.Content.ReadAsStringAsync(context.HttpContext.RequestAborted));
-
-        return emailDocument.RootElement
-            .EnumerateArray()
-            .Where(email =>
-                email.TryGetProperty("verified", out var verified) && verified.GetBoolean())
-            .OrderByDescending(email =>
-                email.TryGetProperty("primary", out var primary) && primary.GetBoolean())
-            .Select(email => email.GetProperty("email").GetString())
-            .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
     }
 }

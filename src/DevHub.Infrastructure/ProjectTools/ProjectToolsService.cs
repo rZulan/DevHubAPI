@@ -4,6 +4,7 @@ using DevHub.Application.Common;
 using DevHub.Application.Ideas;
 using DevHub.Application.ProjectTools;
 using DevHub.Domain.Organizations;
+using DevHub.Infrastructure.Connections;
 using DevHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -137,6 +138,12 @@ internal sealed class ProjectToolsService(ProjectDocumentStore documents, IIdeas
             roadmapId = Guid.NewGuid(),
             connectToTodo
         })!.AsObject();
+        if (prior?.ContentJson is { } priorJson)
+        {
+            using var previous = JsonDocument.Parse(priorJson);
+            foreach (var property in new[] { BuiltInConnectionRules.SdlcRulesProperty, BuiltInConnectionRules.SdlcDefinitionProperty })
+                if (previous.RootElement.TryGetProperty(property, out var rules)) roadmap[property] = JsonSerializer.SerializeToNode(rules);
+        }
         if (request.Deliverables is { } deliverables)
             roadmap["work"] = JsonSerializer.SerializeToNode(deliverables.ToDictionary(phase => phase.Key,
                 phase => new { deliverables = phase.Value?.Select(title => title?.Trim()).ToArray() }));

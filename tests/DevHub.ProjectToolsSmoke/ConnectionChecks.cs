@@ -12,7 +12,7 @@ using Microsoft.Extensions.Hosting;
 
 internal static class ConnectionChecks
 {
-    public static async Task Run(IServiceProvider provider)
+    public static async Task Run(IServiceProvider provider, bool builtInsOnly = false)
     {
         await using var fixture = provider.CreateAsyncScope();
         var db = fixture.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -38,6 +38,36 @@ internal static class ConnectionChecks
             !await ReadTodoCalendarEnabled(), "The connection cannot be restored through another organization");
         Require(await connections.SetTodoCalendarEnabled(scope, true, default));
         Check(await ReadTodoCalendarEnabled(), "Restoring the default connection persists for this project");
+
+        var builtIns = fixture.ServiceProvider.GetRequiredService<IBuiltInConnectionRules>();
+        var defaults = Require(await builtIns.GetCalendarRules(scope, default));
+        Check(defaults == new TodoCalendarRulesDocument(0, TodoCalendarRules.Default), "Existing projects use the original Calendar rules");
+        var edit = defaults with { Rules = new("hidden", "start", "start", "either") };
+        var savedRules = Require(await builtIns.SaveCalendarRules(scope, edit, default));
+        Check(savedRules == edit with { Revision = 1 } && savedRules == Require(await builtIns.GetCalendarRules(scope, default)),
+            "Calendar board and task rules persist at the new revision");
+        Check((await builtIns.SaveCalendarRules(scope, edit, default)).Error?.Type == ErrorType.Conflict &&
+            (await builtIns.SaveCalendarRules(scope, savedRules with { Rules = new("range", "range", "invalid") }, default)).Error?.Type == ErrorType.Validation &&
+            Require(await builtIns.GetCalendarRules(scope with { ProjectId = source.Id }, default)) == defaults,
+            "Calendar rule edits are validated, revisioned and scoped to a single project");
+
+        var calendarRules = Require(await builtIns.Get(scope, "todo-calendar", default));
+        Check(calendarRules.Rules.Count == 2 && calendarRules.Rules[0].Event == "start" && calendarRules.Rules[0].Actions[0].Kind == "hide-from-calendar" &&
+            calendarRules.Rules[1].Event == "either" && calendarRules.Rules[1].Actions[0].Arguments["dates"] == "start",
+            "Previously saved Calendar settings load as editable rules");
+        var boardRule = calendarRules.Rules[0] with { Event = "either", Conditions = [new(new("todo-board"), "open", new Dictionary<string, string>())] };
+        var calendarEdit = new SaveBuiltInConnectionRequest(calendarRules.Revision, "Board schedule", null, [boardRule]);
+        var checkedCalendar = Require(await builtIns.Save(scope, "todo-calendar", calendarEdit, true, default));
+        Check(checkedCalendar.Revision == calendarRules.Revision && Require(await builtIns.Get(scope, "todo-calendar", default)).Title == calendarRules.Title,
+            "Checking built-in rules leaves the saved connection intact");
+        var updatedCalendar = Require(await builtIns.Save(scope, "todo-calendar", calendarEdit, false, default));
+        var loaded = Require(await builtIns.Get(scope, "todo-calendar", default));
+        Check(updatedCalendar.Revision == calendarRules.Revision + 1 && loaded.Title == "Board schedule" && loaded.Rules.Single().Conditions.Single().Kind == "open",
+            "Calendar saves rule names, edited triggers, conditions and actions");
+        var mismatched = boardRule with { Conditions = [new(new("todo-task"), "open", new Dictionary<string, string>())] };
+        Check((await builtIns.Save(scope, "todo-calendar", calendarEdit with { Revision = loaded.Revision, Rules = [mismatched] }, false, default)).Error?.Type == ErrorType.Validation,
+            "Calendar conditions must apply to the rule’s source");
+        if (builtInsOnly) return;
 
         Task<bool> ReadTodoCalendarEnabled() => db.Projects.Where(item => item.Id == project.Id)
             .Select(item => item.TodoCalendarEnabled).SingleAsync();

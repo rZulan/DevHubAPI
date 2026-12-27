@@ -176,6 +176,69 @@ internal static class SdlcConnectionChecks
             !replacementQueue.Order.QueuedIds.SequenceEqual(queue.Order.QueuedIds.Concat(newQueueIds)) ||
             !replacementQueue.Order.FinishedIds.SequenceEqual(queue.Order.FinishedIds))
             throw new InvalidOperationException("A connected reset did not append new boards as one queue update while preserving existing placement.");
+
+        var builtIns = provider.GetRequiredService<IBuiltInConnectionRules>();
+        var options = new SdlcTodoRules(false, false, false, false);
+        var settings = Require(await builtIns.SaveSdlcTodoRules(scope, new(customizedSetup.Revision, true, options), ct));
+        if ((await builtIns.SaveSdlcTodoRules(scope, new(customizedSetup.Revision, false, options), ct)).Error?.Type != ErrorType.Conflict ||
+            (await builtIns.SaveSdlcTodoRules(scope with { UserId = editor.Id }, new(settings.Revision, false, options), ct)).Error?.Type != ErrorType.Forbidden)
+            throw new InvalidOperationException("Stale or unauthorized roadmap settings could be saved.");
+
+        customized = JsonNode.Parse(settings.Document!.Value.GetRawText())!.AsObject();
+        customized["work"]!["planning"] = new JsonObject
+        {
+            ["deliverables"] = new JsonArray("Decision log", "Prototype scope", "New deliverable"),
+            ["checked"] = new JsonArray("Decision log"),
+            ["targetDate"] = "2026-12-03",
+            ["deliverableTargetDates"] = new JsonObject { ["Decision log"] = "2026-12-01" },
+        };
+        customized.Remove("todoSyncRules");
+        var editedPlan = Require(await Save(scope.UserId, settings.Revision));
+        var planId = replacementBoards.Single(board => board.Name == "Plan").Id;
+        var plan = Require(await Boards()).Single(board => board.Id == planId);
+        if (editedPlan.Document!.Value.GetProperty("todoSyncRules").GetProperty("createLinkedWork").GetBoolean() ||
+            plan.TargetDate is not null || plan.Tasks.Count != 2 || plan.Tasks.Any(task => task.Status != "pending" || task.TargetDate is not null))
+            throw new InvalidOperationException("An ordinary roadmap edit ignored or overwrote the disabled sync rules.");
+
+        var paused = Require(await builtIns.SaveSdlcTodoRules(scope, new(editedPlan.Revision, false, SdlcTodoRules.Default), ct));
+        plan = Require(await Boards()).Single(board => board.Id == planId);
+        if (plan.Tasks.Count != 2 || plan.TargetDate is not null)
+            throw new InvalidOperationException("Saving rules while paused ran the sync.");
+
+        Require(await builtIns.SaveSdlcTodoRules(scope, new(paused.Revision, true, SdlcTodoRules.Default), ct));
+        plan = Require(await Boards()).Single(board => board.Id == planId);
+        var decision = plan.Tasks.Single(task => task.Title == "Decision log");
+        if (plan.TargetDate != new DateOnly(2026, 12, 3) || plan.Tasks.Count != 3 || decision.Status != "done" ||
+            decision.TargetDate != new DateOnly(2026, 12, 1))
+            throw new InvalidOperationException("Resuming the sync did not apply the configured rules to existing roadmap work.");
+
+        var roadmapRules = Require(await builtIns.Get(scope, "sdlc-todo", ct));
+        if (roadmapRules.Rules.Count != 4 || roadmapRules.Rules.Any(rule => !rule.Enabled))
+            throw new InvalidOperationException("The original roadmap sync was not loaded as enabled rules.");
+        var datesOnly = roadmapRules.Rules.Single(rule => rule.Event == "date-changed");
+        var filtered = datesOnly with
+        {
+            Conditions = [new(new("sdlc"), "name-contains", new Dictionary<string, string> { ["text"] = "Prototype" })],
+        };
+        var editedRules = new SaveBuiltInConnectionRequest(roadmapRules.Revision, "Prototype deadlines", true, [filtered]);
+        var savedRuleSet = Require(await builtIns.Save(scope, "sdlc-todo", editedRules, false, ct));
+        if ((await builtIns.Save(scope, "sdlc-todo", editedRules, false, ct)).Error?.Type != ErrorType.Conflict)
+            throw new InvalidOperationException("A stale built-in rule edit was allowed to overwrite the roadmap.");
+
+        var priorPlan = Require(await Load());
+        customized = JsonNode.Parse(priorPlan.Document!.Value.GetRawText())!.AsObject();
+        customized.Remove("todoSyncDefinition");
+        customized["work"]!["planning"]!["targetDate"] = "2026-12-08";
+        customized["work"]!["planning"]!["deliverableTargetDates"] = new JsonObject
+        {
+            ["Decision log"] = "2026-12-04", ["Prototype scope"] = "2026-12-05",
+        };
+        Require(await Save(scope.UserId, savedRuleSet.Revision));
+        plan = Require(await Boards()).Single(board => board.Id == planId);
+        if (plan.TargetDate != new DateOnly(2026, 12, 3) ||
+            plan.Tasks.Single(task => task.Title == "Decision log").TargetDate != new DateOnly(2026, 12, 1) ||
+            plan.Tasks.Single(task => task.Title == "Prototype scope").TargetDate != new DateOnly(2026, 12, 5))
+            throw new InvalidOperationException("The edited roadmap rule did not apply its condition to linked work.");
         Console.WriteLine("SDLC initialization, connected To-do boards, custom completion columns, dates, permissions and reset checks passed.");
 
         Task<Result<ToolDocumentResponse>> Load() => documents.Get(scope.OrganizationId, scope.ProjectId, scope.UserId, "sdlc", ct);

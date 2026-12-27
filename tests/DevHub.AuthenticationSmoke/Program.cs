@@ -32,6 +32,8 @@ using AuthenticationSchemes = DevHub.Infrastructure.Authentication.Authenticatio
 // Actual authentication, controllers, and application handlers; memory repositories only.
 var store = new MemoryStore();
 var upstream = new FakeProvider();
+using var mobileProvider = new FakeMobileProvider();
+var mobileClock = new MobileTestClock();
 var builder = WebApplication.CreateBuilder(args);
 builder.Logging.ClearProviders();builder.WebHost.UseUrls("http://127.0.0.1:0");
 builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
@@ -40,6 +42,8 @@ builder.Configuration.AddInMemoryCollection(new Dictionary<string,string?> {
     ["Jwt:ExpirationMinutes"]="60",["Jwt:RefreshTokenExpirationDays"]="7",
     ["Authentication:Cookies:Secure"]="false",
     ["Authentication:Google:ClientId"]="audit-google-client",["Authentication:Google:ClientSecret"]="audit-google-secret",
+    ["Authentication:Google:MobileIosClientId"]=FakeMobileProvider.IosClient,
+    ["Security:Limits:LoginsPerMinute"]="100",
     ["Authentication:GitHub:ClientId"]="audit-github-client",["Authentication:GitHub:ClientSecret"]="audit-github-secret",
     ["Integrations:GitHub:ClientId"]="audit-integration-client",["Integrations:GitHub:ClientSecret"]="audit-integration-secret",
     ["Integrations:GitHub:CallbackUrl"]="https://localhost:7116/api/integrations/github/callback",["Integrations:GitHub:AppSlug"]="audit-app",
@@ -51,15 +55,19 @@ foreach(var service in builder.Services.Where(s=>s.ServiceType==typeof(IHostedSe
 builder.Services.RemoveAll<IUserRepository>();builder.Services.AddSingleton<IUserRepository>(store);
 builder.Services.RemoveAll<IExternalAccountRepository>();builder.Services.AddSingleton<IExternalAccountRepository>(store);
 builder.Services.RemoveAll<IRefreshTokenRepository>();builder.Services.AddSingleton<IRefreshTokenRepository>(store);
+builder.Services.RemoveAll<IDesktopSignInCodeRepository>();builder.Services.AddSingleton<IDesktopSignInCodeRepository>(store);
 builder.Services.RemoveAll<IUnitOfWork>();builder.Services.AddSingleton<IUnitOfWork>(store);
 builder.Services.PostConfigure<GoogleOptions>(AuthenticationSchemes.Google,o=>o.Backchannel=new HttpClient(upstream,false));
 builder.Services.PostConfigure<OAuthOptions>(AuthenticationSchemes.GitHub,o=>o.Backchannel=new HttpClient(upstream,false));
 builder.Services.AddHttpClient<GitHubIntegration>().ConfigurePrimaryHttpMessageHandler(()=>upstream);
+builder.Services.AddHttpClient("mobile-oauth").ConfigurePrimaryHttpMessageHandler(() => mobileProvider);
+builder.Services.AddSingleton<MobileGoogleSignIn>();
+builder.Services.AddSingleton(services => new MobileGitHubSignIn(builder.Configuration, services.GetRequiredService<IHttpClientFactory>(), mobileClock));
 builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
 builder.Services.AddSignalR();builder.Services.AddSingleton<WorkshopSubscriptions>();builder.Services.AddSingleton<WorkshopPresenceTracker>();builder.Services.AddScoped<WorkshopRealtime>();
 builder.Services.AddRequestSecurity(builder.Configuration);
 await using var app=builder.Build();
-app.UseRouting();app.UseMiddleware<BrowserRequestSecurityMiddleware>();app.UseAuthentication();app.UseAuthorization();app.MapControllers();
+app.UseRouting();app.UseMiddleware<BrowserRequestSecurityMiddleware>();app.UseAuthentication();app.UseRateLimiter();app.UseAuthorization();app.MapControllers();
 app.MapGet("/authentication-smoke/jwt", () => Results.Ok()).RequireAuthorization();
 await app.StartAsync();
 using var client=new HttpClient(new HttpClientHandler {UseCookies=false,AllowAutoRedirect=false}) {BaseAddress=new Uri(app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single())};
@@ -96,6 +104,55 @@ try{
     var googleOptions=app.Services.GetRequiredService<IOptionsMonitor<GoogleOptions>>().Get(AuthenticationSchemes.Google);
     var githubOptions=app.Services.GetRequiredService<IOptionsMonitor<OAuthOptions>>().Get(AuthenticationSchemes.GitHub);
     await JwtChecks.Run(app.Services,client,Check);
+
+    var desktopUser = User.CreateExternal("desktop@example.invalid", "desktop_audit", "Workshop", "Tester", null, DateTimeOffset.UtcNow);
+    store.Add(desktopUser);
+    var desktopVerifier = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+    var desktopChallenge = WebEncoders.Base64UrlEncode(SHA256.HashData(Encoding.ASCII.GetBytes(desktopVerifier)));
+    const string desktopAuthorize = "/api/auth/desktop/authorize";
+    const string desktopExchange = "/api/auth/desktop/exchange";
+    using (var anonymous = await Send(desktopAuthorize, method: HttpMethod.Post, content: JsonContent.Create(new { challenge = desktopChallenge })))
+        Check("desktop authorization requires a signed-in browser", anonymous.StatusCode == HttpStatusCode.Unauthorized);
+    using (var foreign = await Send(desktopAuthorize, Session(desktopUser), HttpMethod.Post, "https://evil.example", JsonContent.Create(new { challenge = desktopChallenge })))
+        Check("desktop authorization rejects a foreign browser origin", foreign.StatusCode == HttpStatusCode.Forbidden);
+    using (var invalid = await Send(desktopAuthorize, Session(desktopUser), HttpMethod.Post, content: JsonContent.Create(new { challenge = "invalid" })))
+        Check("desktop authorization rejects malformed challenges", invalid.StatusCode == HttpStatusCode.BadRequest);
+    async Task<string> AuthorizeDesktop()
+    {
+        using var authorization = await Send(desktopAuthorize, Session(desktopUser), HttpMethod.Post, content: JsonContent.Create(new { challenge = desktopChallenge }));
+        authorization.EnsureSuccessStatusCode();
+        return (await authorization.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString()!;
+    }
+    Task<HttpResponseMessage> ExchangeDesktop(string code, string verifier) =>
+        Send(desktopExchange, method: HttpMethod.Post, content: JsonContent.Create(new { code, verifier }));
+
+    var desktopCode = await AuthorizeDesktop();
+    using (var substituted = await ExchangeDesktop(desktopCode, WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32))))
+        Check("desktop code cannot be redeemed with a different verifier", substituted.StatusCode == HttpStatusCode.Unauthorized);
+    using (var exchange = await ExchangeDesktop(desktopCode, desktopVerifier))
+    {
+        var session = await exchange.Content.ReadFromJsonAsync<JsonElement>();
+        var refreshCookie = Cookies(exchange, "DevHub.Refresh=");
+        Check("desktop exchange creates its own session for the authorized account", exchange.IsSuccessStatusCode &&
+            session.GetProperty("userId").GetGuid() == desktopUser.Id &&
+            !session.TryGetProperty("refreshToken", out _) && Cookies(exchange, "DevHub.Auth=").Length > 0 &&
+            exchange.Headers.GetValues("Set-Cookie").Any(cookie => cookie.StartsWith("DevHub.Refresh=", StringComparison.Ordinal) &&
+                cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase)));
+        using var refreshed = await Send("/api/auth/refresh", refreshCookie, HttpMethod.Post);
+        Check("the desktop refresh cookie rotates independently", refreshed.IsSuccessStatusCode &&
+            Cookies(refreshed, "DevHub.Refresh=") is { Length: > 0 } rotated && rotated != refreshCookie);
+    }
+    using (var replay = await ExchangeDesktop(desktopCode, desktopVerifier))
+        Check("desktop codes can be redeemed only once", replay.StatusCode == HttpStatusCode.Unauthorized);
+    var expiredDesktopCode = await AuthorizeDesktop();
+    store.ExpireDesktopCodes();
+    using (var expired = await ExchangeDesktop(expiredDesktopCode, desktopVerifier))
+        Check("expired desktop codes cannot be redeemed", expired.StatusCode == HttpStatusCode.Unauthorized);
+    using (var oauth = await Send("/api/auth/external/github?returnUrl=%2Fdesktop%2Fauthorize"))
+    {
+        var state = QueryHelpers.ParseQuery(oauth.Headers.Location!.Query)["state"];
+        Check("desktop OAuth resumes at the fixed browser confirmation path", githubOptions.StateDataFormat.Unprotect(state!)?.Items[ExternalAuthenticationConstants.ReturnUrlItem] == ExternalAuthenticationConstants.DesktopReturnPath);
+    }
     Check("provider tokens are not saved to external authentication tickets",!googleOptions.SaveTokens&&!githubOptions.SaveTokens);
     Check("external ticket is Secure, HttpOnly, SameSite=Lax and ten minutes",externalOptions.Cookie.SecurePolicy==CookieSecurePolicy.Always&&externalOptions.Cookie.HttpOnly&&externalOptions.Cookie.SameSite==SameSiteMode.Lax&&externalOptions.ExpireTimeSpan==TimeSpan.FromMinutes(10));
     foreach(var provider in new[]{"google","github"}){
@@ -136,56 +193,12 @@ try{
     var alice=User.Create("alice@example.invalid","alice","Alice","Audit","test-hash",DateTimeOffset.UtcNow);
     var bob=User.Create("bob@example.invalid","bob","Bob","Audit","test-hash",DateTimeOffset.UtcNow);
     store.Add(alice);store.Add(bob);var aliceSession=Session(alice);var bobSession=Session(bob);
-    using (var anonymous = await Send("/api/users/discovery"))
-        Check("Discovery requires sign-in", anonymous.StatusCode == HttpStatusCode.Unauthorized);
     using (var discovery = await Send("/api/users/discovery", aliceSession))
-    {
-        var page = await discovery.Content.ReadFromJsonAsync<DiscoveryProfilePage>();
-        Check("Discovery excludes the viewer and includes another real profile",
-            discovery.IsSuccessStatusCode && page is not null
-            && page.Items.Any(profile => profile.Id == bob.Id) && page.Items.All(profile => profile.Id != alice.Id));
-    }
-    using (var response = await Send("/api/users/profiles/BOB", aliceSession))
-    {
-        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-        var profile = document.RootElement;
-        Check("Discovery profile lookup is case insensitive and exposes only profile fields",
-            response.IsSuccessStatusCode && profile.GetProperty("id").GetGuid() == bob.Id
-            && profile.GetProperty("username").GetString() == "bob"
-            && profile.EnumerateObject().Select(property => property.Name).Order()
-                .SequenceEqual(new[] { "accent", "avatarUrl", "bio", "displayName", "firstName", "headline", "id", "lastName", "username" }));
-    }
-    const string discoverySettingsRoute = "/api/users/me/discovery";
-    const string discoveryOrigin = "http://localhost:5173";
-    var markdownBio = "    const project = \"Discovery\";\n\n" + new string('a', 700) + "\n\n![Demo](https://example.test/demo.gif)\n";
-    var discoverySettings = new DiscoveryProfileSettings("  Bob Builds  ", "Design engineer", markdownBio, "violet");
-    using (var anonymous = await Send(discoverySettingsRoute, method: HttpMethod.Patch, origin: discoveryOrigin, content: JsonContent.Create(discoverySettings)))
-        Check("Editing Discovery settings requires sign-in", anonymous.StatusCode == HttpStatusCode.Unauthorized);
-    using (var invalid = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
-        JsonContent.Create(discoverySettings with { Headline = new string('a', 81), Accent = "unknown" })))
-        Check("Discovery rejects an invalid headline and accent", invalid.StatusCode == HttpStatusCode.BadRequest);
-    using (var tooLong = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
-        JsonContent.Create(discoverySettings with { Bio = new string('a', 10_001) })))
-        Check("Discovery rejects Markdown over the bio limit", tooLong.StatusCode == HttpStatusCode.BadRequest);
-    using (var updated = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin, JsonContent.Create(discoverySettings)))
-        Check("Discovery settings save for the signed-in account",
-            updated.IsSuccessStatusCode && await updated.Content.ReadFromJsonAsync<DiscoveryProfileSettings>() == discoverySettings with { DisplayName = "Bob Builds" }
-            && alice.DiscoveryDisplayName is null && bob.FirstName == "Bob");
-    using (var response = await Send("/api/users/profiles/bob", aliceSession))
-    {
-        var profile = await response.Content.ReadFromJsonAsync<DiscoveryProfile>();
-        Check("The full profile preserves Markdown and its whitespace", profile?.DisplayName == "Bob Builds" && profile.Bio == markdownBio);
-    }
-    using (var response = await Send("/api/users/discovery", aliceSession))
-    {
-        var page = await response.Content.ReadFromJsonAsync<DiscoveryProfilePage>();
-        var profile = page?.Items.SingleOrDefault(item => item.Id == bob.Id);
-        Check("The traveler listing carries mini-profile fields only", profile?.Headline == "Design engineer" && profile.Accent == "violet" && profile.Bio is null);
-    }
-    using (var cleared = await Send(discoverySettingsRoute, bobSession, HttpMethod.Patch, discoveryOrigin,
-        JsonContent.Create(new DiscoveryProfileSettings("", "", "", null))))
-        Check("Clearing custom fields restores the account default", cleared.IsSuccessStatusCode &&
-            (await cleared.Content.ReadFromJsonAsync<DiscoveryProfileSettings>()) == new DiscoveryProfileSettings(null, null, null, null));
+        Check("Workshop no longer serves the Discovery directory", discovery.StatusCode == HttpStatusCode.NotFound);
+    using (var profile = await Send("/api/users/profiles/bob", aliceSession))
+        Check("Workshop no longer serves Discovery profiles", profile.StatusCode == HttpStatusCode.NotFound);
+    using (var settings = await Send("/api/users/me/discovery", bobSession, HttpMethod.Patch, "http://localhost:5173", JsonContent.Create(new {})))
+        Check("Workshop no longer accepts Discovery profile edits", settings.StatusCode == HttpStatusCode.NotFound);
     var linking=await Start("github",aliceSession,true);
     using(var callbackResponse=await Callback(linking)){
         var before=store.Accounts.Count;
@@ -241,28 +254,17 @@ try{
     try {await scope.ServiceProvider.GetRequiredService<GitHubIntegration>().Connect(alice.Id,"audit-code","",default);}
     catch(GitHubIntegrationException){verifierRejected=true;}
     Check("integration service rejects missing verifier before upstream exchange",verifierRejected&&upstream.Exchanges==beforeInvalidVerifier);
+    await MobileSignInChecks.Run(client, store, mobileProvider, mobileClock, Check);
     Console.WriteLine($"Completed {checks.Count} checks; {failures} failed expectations. Fake providers and memory repositories only.");
 }finally{await app.StopAsync();}
 return failures==0?0:1;
 
 sealed record Flow(string Provider,string State,string Challenge,string Cookie);
-sealed class MemoryStore:IUserRepository,IExternalAccountRepository,IRefreshTokenRepository,IUnitOfWork{
+sealed class MemoryStore:IUserRepository,IExternalAccountRepository,IRefreshTokenRepository,IDesktopSignInCodeRepository,IUnitOfWork{
     public List<User> Users {get;}=[];public List<ExternalAccount> Accounts {get;}=[];private readonly List<RefreshToken> refresh=[];
     public Task<User?> GetByIdAsync(Guid id,CancellationToken cancellationToken=default)=>Task.FromResult(Users.SingleOrDefault(u=>u.Id==id));
     public Task<User?> GetByIdForUpdateAsync(Guid id,CancellationToken cancellationToken=default)=>GetByIdAsync(id,cancellationToken);
     public Task<User?> GetByEmailAsync(string email,CancellationToken cancellationToken=default)=>Task.FromResult(Users.SingleOrDefault(u=>u.Email.Equals(email,StringComparison.OrdinalIgnoreCase)));
-    public Task<IReadOnlyList<DiscoveryProfile>> ListDiscoveryProfilesAsync(Guid viewerId, string? after, int limit, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlyList<DiscoveryProfile>>(Users
-            .Where(user => user.Id != viewerId && StringComparer.OrdinalIgnoreCase.Compare(user.Username, after) > 0)
-            .OrderBy(user => user.Username, StringComparer.OrdinalIgnoreCase).Take(limit)
-            .Select(user => ToDiscoveryProfile(user) with { Bio = null }).ToArray());
-    public Task<DiscoveryProfile?> GetDiscoveryProfileAsync(string username, CancellationToken cancellationToken) =>
-        Task.FromResult(Users.SingleOrDefault(user => user.Username.Equals(username, StringComparison.OrdinalIgnoreCase)) is { } user
-            ? ToDiscoveryProfile(user)
-            : null);
-    private static DiscoveryProfile ToDiscoveryProfile(User user) =>
-        new(user.Id, user.Username, user.FirstName, user.LastName, user.AvatarUrl,
-            user.DiscoveryDisplayName, user.DiscoveryHeadline, user.DiscoveryBio, user.DiscoveryAccent);
     public Task<bool> UsernameExistsAsync(string username,Guid? excludingUserId=null,CancellationToken cancellationToken=default)=>Task.FromResult(Users.Any(u=>u.Id!=excludingUserId&&u.Username.Equals(username,StringComparison.OrdinalIgnoreCase)));
     public void Add(User user){Users.Add(user);foreach(var account in user.ExternalAccounts)Accounts.Add(account);}
     public Task<ExternalAccount?> GetByProviderIdentityAsync(string provider,string providerUserId,CancellationToken cancellationToken=default)=>Task.FromResult(Accounts.SingleOrDefault(a=>a.Provider==provider&&a.ProviderUserId==providerUserId));
@@ -272,6 +274,19 @@ sealed class MemoryStore:IUserRepository,IExternalAccountRepository,IRefreshToke
     public Task<RefreshToken?> GetByHashAsync(string tokenHash,CancellationToken cancellationToken=default)=>Task.FromResult(refresh.SingleOrDefault(t=>t.TokenHash==tokenHash));
     public Task RevokeFamilyAsync(Guid familyId,DateTimeOffset revokedAtUtc,CancellationToken cancellationToken=default)=>Task.CompletedTask;
     public void Add(RefreshToken token)=>refresh.Add(token);
+    private readonly Dictionary<string, DesktopSignInCode> desktopCodes = new(StringComparer.Ordinal);
+    public Task<DesktopSignInCode?> FindAsync(string codeHash, CancellationToken cancellationToken) => Task.FromResult(desktopCodes.GetValueOrDefault(codeHash));
+    public Task DeleteExpiredAsync(DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        foreach (var code in desktopCodes.Values.Where(code => code.ExpiresAtUtc <= now).ToArray()) Remove(code);
+        return Task.CompletedTask;
+    }
+    public void Add(DesktopSignInCode code) => desktopCodes.Add(code.CodeHash, code);
+    public void Remove(DesktopSignInCode code) => desktopCodes.Remove(code.CodeHash);
+    public void ExpireDesktopCodes()
+    {
+        foreach (var code in desktopCodes.Values.ToArray()) desktopCodes[code.CodeHash] = code with { ExpiresAtUtc = DateTimeOffset.UtcNow.AddSeconds(-1) };
+    }
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken=default)=>Task.FromResult(1);
 }
 sealed class FakeProvider:HttpMessageHandler{

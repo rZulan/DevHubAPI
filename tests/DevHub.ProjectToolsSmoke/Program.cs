@@ -32,8 +32,10 @@ var service = scope.ServiceProvider.GetRequiredService<IProjectToolsService>();
 if (isolatedDatabase is not null)
 {
     await isolatedDatabase.Seed(db, ProjectDocumentMigrationChecks.LegacyMigration, ProjectDocumentMigrationChecks.Run);
-    await ProjectDocumentPersistenceChecks.Run(provider);
-    await ConnectionChecks.Run(provider);
+    var builtInsOnly = args.Contains("--built-ins-only");
+    if (!builtInsOnly) await ProjectDocumentPersistenceChecks.Run(provider);
+    await ConnectionChecks.Run(provider, builtInsOnly);
+    if (builtInsOnly) return;
 }
 await CollaborationChecks.Run();
 JsonElement Json(string json) => JsonSerializer.Deserialize<JsonElement>(json);

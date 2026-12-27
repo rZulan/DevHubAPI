@@ -99,7 +99,6 @@ Check((await Save(profileAvatarPath, linkedAvatar, leader)).StatusCode == HttpSt
 Check((await Get<UserResponse>("/api/users/me", leader)).AvatarUrl == png, "the saved profile picture survives a new request");
 var updatedPage = await Get<OrganizationMemberPage>(memberPagePath, owner);
 Check(updatedPage.Items.Single(member => member.Id == leader).AvatarUrl == png, "other Workshop members receive the uploaded picture");
-Check((await Get<DiscoveryProfile>("/api/users/profiles/avatar_leader", owner)).AvatarUrl == png, "Discovery displays the uploaded picture");
 
 await using (var scope = app.Services.CreateAsyncScope())
 {

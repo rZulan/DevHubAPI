@@ -27,8 +27,39 @@ namespace DevHub.Api.Controllers;
 public sealed class AuthController(
     ISender sender,
     IOptions<AuthenticationCookieOptions> cookieOptions,
-    IConfiguration configuration) : ApiControllerBase
+    IConfiguration configuration,
+    DesktopSignInService desktopSignIn) : ApiControllerBase
 {
+    [HttpPost("desktop/authorize")]
+    [EnableRateLimiting("auth-login")]
+    [RequestSizeLimit(2048)]
+    [Authorize]
+    public async Task<IActionResult> AuthorizeDesktop(DesktopAuthorizationRequest request, CancellationToken cancellationToken)
+    {
+        if (GetAuthenticatedUserId() is not { } userId)
+            return Unauthorized();
+
+        var code = await desktopSignIn.AuthorizeAsync(userId, request.Challenge, cancellationToken);
+        return code is null ? BadRequest() : Ok(new { code });
+    }
+
+    [HttpPost("desktop/exchange")]
+    [EnableRateLimiting("auth-login")]
+    [RequestSizeLimit(2048)]
+    [AllowAnonymous]
+    public async Task<IActionResult> ExchangeDesktop(DesktopExchangeRequest request, CancellationToken cancellationToken)
+    {
+        var session = await desktopSignIn.ExchangeAsync(request.Code, request.Verifier, cancellationToken);
+        if (session is null)
+            return Unauthorized();
+
+        await SignInWithCookieAsync(session);
+        return Ok(session);
+    }
+
+    public sealed record DesktopAuthorizationRequest(string? Challenge);
+    public sealed record DesktopExchangeRequest(string? Code, string? Verifier);
+
     /// <summary>
     /// Register
     /// </summary>
@@ -405,7 +436,8 @@ public sealed class AuthController(
 
         return returnUrl.StartsWith("/", StringComparison.Ordinal) &&
                !returnUrl.StartsWith("//", StringComparison.Ordinal) &&
-               allowedPaths.Contains(returnUrl, StringComparer.Ordinal);
+               (returnUrl == ExternalAuthenticationConstants.DesktopReturnPath ||
+                allowedPaths.Contains(returnUrl, StringComparer.Ordinal));
     }
 
     private static string? GetAuthenticationItem(
@@ -433,7 +465,7 @@ public sealed class AuthController(
         return Redirect(destination);
     }
 
-    private static ExternalIdentity? CreateExternalIdentity(
+    internal static ExternalIdentity? CreateExternalIdentity(
         string? provider,
         ClaimsPrincipal principal)
     {

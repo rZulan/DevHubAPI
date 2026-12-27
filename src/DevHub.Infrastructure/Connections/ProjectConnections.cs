@@ -17,6 +17,14 @@ internal sealed class ConnectionAuthorization(IIdeasService ideas, IOrganization
 
     public async Task<bool> HasManagePermission(ConnectionScope scope, CancellationToken ct) =>
         (await organizations.GetByIdAsync(scope.OrganizationId, ct))?.HasPermission(scope.UserId, OrganizationPermissions.ManageConnections) == true;
+
+    public async Task<ConnectionAccessResponse> Permissions(ConnectionScope scope, CancellationToken ct)
+    {
+        var organization = await organizations.GetByIdAsync(scope.OrganizationId, ct);
+        var canManage = organization?.HasPermission(scope.UserId, OrganizationPermissions.ManageConnections) == true;
+        return new(canManage, canManage && organization!.HasPermission(scope.UserId, OrganizationPermissions.ManageRoadmap) &&
+            organization.HasPermission(scope.UserId, OrganizationPermissions.ManageTasks));
+    }
 }
 
 internal sealed class ProjectConnections(ApplicationDbContext db, ConnectionAuthorization access, IConnectionTools tools, IConnectionCalendarSchedule schedules, TimeProvider clock) : IProjectConnections
@@ -28,15 +36,15 @@ internal sealed class ProjectConnections(ApplicationDbContext db, ConnectionAuth
     private const int MaxPage = 1000;
     private const int PageSize = 50;
     internal static readonly Error Missing = new("Connections.NotFound", "The project or connection was not found.", ErrorType.NotFound);
-    private static readonly Error Forbidden = new("Connections.Forbidden", "You need permission to manage connections and apply the configured actions.", ErrorType.Forbidden);
-    private static readonly Error Conflict = new("Connections.Conflict", "This connection changed. Reload before saving it again.", ErrorType.Conflict);
+    internal static readonly Error Forbidden = new("Connections.Forbidden", "You need permission to manage connections and apply the configured actions.", ErrorType.Forbidden);
+    internal static readonly Error Conflict = new("Connections.Conflict", "This connection changed. Reload before saving it again.", ErrorType.Conflict);
     internal static Error Invalid(string detail) => new("Connections.Invalid", detail, ErrorType.Validation);
     private DbSet<StoredConnection> Definitions => db.Set<StoredConnection>();
 
     public async Task<Result<ConnectionAccessResponse>> Access(ConnectionScope scope, CancellationToken ct)
     {
         if (!await access.CanView(scope, ct)) return Result<ConnectionAccessResponse>.Failure(Missing);
-        return Result<ConnectionAccessResponse>.Success(new(await access.HasManagePermission(scope, ct)));
+        return Result<ConnectionAccessResponse>.Success(await access.Permissions(scope, ct));
     }
 
     public async Task<Result<bool>> SetTodoCalendarEnabled(ConnectionScope scope, bool enabled, CancellationToken ct)

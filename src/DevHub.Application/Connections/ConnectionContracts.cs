@@ -22,7 +22,7 @@ public sealed record ConnectionRule(Guid Id, string Title, bool Enabled, bool In
 public sealed record SaveConnectionRequest(string Title, int Revision, IReadOnlyList<ConnectionNodeRef> Nodes, IReadOnlyList<ConnectionRule> Rules);
 public sealed record ConnectionResponse(Guid Id, string Title, int Revision, Guid OwnerUserId, IReadOnlyList<ConnectionNode> Nodes,
     IReadOnlyList<ConnectionRule> Rules, DateTimeOffset UpdatedAtUtc, IReadOnlyList<Guid>? TriggeredRuleIds = null);
-public sealed record ConnectionAccessResponse(bool CanManage);
+public sealed record ConnectionAccessResponse(bool CanManage, bool CanManageSdlcTodo = false);
 public sealed record ConnectionConditionCheck(ConnectionNodeRef Node, string Kind, bool? Passed, string? Detail = null);
 public sealed record ConnectionRuleCheck(Guid RuleId, string Status, IReadOnlyList<ConnectionConditionCheck> Conditions);
 public sealed record ConnectionDraftCheck(IReadOnlyList<ConnectionRuleCheck> Rules);
