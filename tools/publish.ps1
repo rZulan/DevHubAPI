@@ -27,8 +27,8 @@ function Invoke-Checked {
 }
 if ($Migrate -and $Target -eq 'Client') { throw '-Migrate requires Api or All.' }
 if ($Target -ne 'Api' -and -not $BuildOnly -and
-    -not (Test-Path -LiteralPath (Join-Path $clientRoot 'public/downloads/zphiro-workshop-windows-x64.exe') -PathType Leaf)) {
-    throw 'Stage the production Windows installer in client/public/downloads before publishing the website.'
+    -not (Test-Path -LiteralPath (Join-Path $clientRoot 'public/installers/zphiro-workshop-windows-x64.exe') -PathType Leaf)) {
+    throw 'Stage the production Windows installer in client/public/installers before publishing the website.'
 }
 $requiredTools = @('tar.exe','ssh.exe','scp.exe')
 if ($Target -ne 'Client') { $requiredTools += 'dotnet' }

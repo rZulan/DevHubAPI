@@ -62,7 +62,7 @@ if [[ -f "$stage/client.tar.gz" ]]; then
     mkdir "$client_next"
     tar -xzf "$stage/client.tar.gz" -C "$client_next"
     test -s "$client_next/index.html"
-    test -s "$client_next/downloads/zphiro-workshop-windows-x64.exe"
+    test -s "$client_next/installers/zphiro-workshop-windows-x64.exe"
     chmod -R a+rX "$client_next"
 fi
 if [[ -d "$stage/api" ]]; then
@@ -106,7 +106,8 @@ fi
 if [[ -d "$client_next" ]]; then
     switch_release "$client_link" "$client_next"
     client_changed=1
-    curl --fail --silent --head --output /dev/null https://zphiro.com/downloads/zphiro-workshop-windows-x64.exe
+    curl --fail --location --silent --output /dev/null https://zphiro.com/downloads
+    curl --fail --silent --head --output /dev/null https://zphiro.com/installers/zphiro-workshop-windows-x64.exe
 fi
 curl --fail --silent --output /dev/null https://zphiro.com/login
 echo "Release $release deployed. Previous files retained in $stage."
