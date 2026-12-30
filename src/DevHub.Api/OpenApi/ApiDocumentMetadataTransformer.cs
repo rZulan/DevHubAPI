@@ -12,10 +12,10 @@ internal sealed class ApiDocumentMetadataTransformer : IOpenApiDocumentTransform
     {
         document.Info = new OpenApiInfo
         {
-            Title = "Zhimera API",
+            Title = "Zphiro API",
             Version = "v1",
             Description =
-                "API for Zhimera accounts and user profiles. " +
+                "API for Zphiro accounts and user profiles. " +
                 "Authentication endpoints issue both an HTTP-only authentication cookie " +
                 "and a JWT access/refresh token pair. Protected endpoints accept either " +
                 "the authentication cookie or an `Authorization: Bearer <token>` header."

@@ -77,7 +77,7 @@ From PowerShell in the API directory, run the first deployment with your existin
 .\tools\publish-subsites.ps1 -Configure
 ```
 
-Sign in to Zhimera and open [your account profile endpoint](https://dev-hub.site/api/users/me) to find the account GUID. Enter the GUID when PowerShell prompts for it. Use a Zhimera account with an email and password to sign in to the admin site. The configured account can view platform totals and the 12 newest users, organizations, and bug reports. The first deployment publishes the API too, which briefly restarts that service. Admin access uses server configuration and requires no database migration.
+Sign in to Zphiro and open [your account profile endpoint](https://dev-hub.site/api/users/me) to find the account GUID. Enter the GUID when PowerShell prompts for it. Use a Zphiro account with an email and password to sign in to the admin site. The configured account can view platform totals and the 12 newest users, organizations, and bug reports. The first deployment publishes the API too, which briefly restarts that service. Admin access uses server configuration and requires no database migration.
 
 Use **Publish Admin** or **Publish Docs** in WebStorm for later frontend updates, or run:
 

@@ -1,4 +1,4 @@
-# Zhimera API
+# Zphiro API
 
 ASP.NET Core API organized using Clean Architecture:
 
@@ -61,7 +61,7 @@ dotnet ef database update `
 
 Apply `AddWorkshopRealtimeTransport` before restarting the API. API instances in the same deployment must use the same SQL Server database. The Workshop hub delivers presence and project notifications through SQL, and each instance checks access before forwarding project changes to its connected clients. Live presence leases expire if an instance stops renewing them.
 
-Run or restart the API. This launcher stops an existing Zhimera API process from this
+Run or restart the API. This launcher stops an existing Zphiro API process from this
 repository before starting the new instance. It refuses to stop unrelated applications
 that happen to use the same ports:
 
@@ -210,7 +210,7 @@ installation. The initial integration does not require webhooks or code access.
 The API exposes `/api/integrations/github/status`, `POST authorize`,
 `GET installations`, `GET installations/{id}/repositories?page=1`, and
 `DELETE connection`. The anonymous callback verifies a protected, expiring
-correlation cookie, the initiating Zhimera login session, and OAuth state.
+correlation cookie, the initiating Zphiro login session, and OAuth state.
 Regular authorization uses PKCE. Tokens are protected using ASP.NET Core Data
 Protection and refreshed on the server. Preserve the Data Protection key ring
 across restarts/deployments; losing it requires users to reconnect. Production
