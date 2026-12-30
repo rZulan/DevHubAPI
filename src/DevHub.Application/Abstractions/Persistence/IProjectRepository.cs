@@ -1,4 +1,5 @@
 using DevHub.Domain.Projects;
+using DevHub.Application.Projects;
 
 namespace DevHub.Application.Abstractions.Persistence;
 
@@ -14,6 +15,9 @@ public interface IProjectRepository
         Guid userId,
         bool includeAll,
         CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<ProjectCardResponse>> ListCardsAsync(
+        Guid organizationId, Guid userId, bool includeAll, CancellationToken cancellationToken);
 
     Task<bool> NameExistsAsync(
         Guid organizationId,

@@ -17,7 +17,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261229010713_TodoTaskAttachmentsAndBoardDefaults";
+    public override string LastMigrationId => "20261230131036_AddProjectCardCoverFit";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -918,6 +918,26 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("uniqueidentifier");
+
+                b.Property<string>("CardCoverFit")
+                    .HasMaxLength(8)
+                    .HasColumnType("nvarchar(8)");
+
+                b.Property<string>("CardCoverImage")
+                    .HasMaxLength(180000)
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("CardIcon")
+                    .HasMaxLength(24)
+                    .HasColumnType("nvarchar(24)");
+
+                b.Property<string>("CardIconImage")
+                    .HasMaxLength(180000)
+                    .HasColumnType("nvarchar(max)");
+
+                b.Property<string>("CardTone")
+                    .HasMaxLength(24)
+                    .HasColumnType("nvarchar(24)");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("datetimeoffset");

@@ -24,10 +24,10 @@ internal sealed class IsolatedSmokeDatabase : IAsyncDisposable
     }
     public async Task Seed(ApplicationDbContext db, string? legacyMigration = null,
         Func<ApplicationDbContext, Guid, Task>? verifyMigration = null,
-        Func<ApplicationDbContext, Guid, Task>? prepareLegacyData = null)
+        Func<ApplicationDbContext, Guid, Task>? prepareLegacyData = null, bool migrate = false)
     {
-        if (legacyMigration is null) await db.Database.EnsureCreatedAsync();
-        else await db.GetService<IMigrator>().MigrateAsync();
+        if (migrate || legacyMigration is not null) await db.GetService<IMigrator>().MigrateAsync();
+        else await db.Database.EnsureCreatedAsync();
         var now = DateTimeOffset.UtcNow;
         var user = User.Create("owner@example.test", "smoke_owner", "Smoke", "Owner", "test-only-hash", now);
         var organization = Organization.Create("Settings SQL smoke", null, user.Id, now);

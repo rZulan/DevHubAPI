@@ -1,6 +1,9 @@
 [CmdletBinding()]
 param(
     [ValidateSet('All', 'Api', 'Client')][string]$Target = 'All',
+    [string]$Remote = 'root@zphiro.com',
+    [string]$IdentityFile,
+    [string]$KnownHostsFile,
     [switch]$Migrate,
     [switch]$BuildOnly
 )
@@ -10,8 +13,9 @@ $apiRoot = Split-Path $PSScriptRoot -Parent
 $clientRoot = Join-Path (Split-Path $apiRoot -Parent) 'client'
 $release = (Get-Date -Format 'yyyyMMddHHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0,8)
 $output = Join-Path $apiRoot ".deploy/$release"
-$remote = 'root@157.230.58.33'
 $sshOptions = @('-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'StrictHostKeyChecking=yes', '-o', 'ServerAliveInterval=10', '-o', 'ServerAliveCountMax=3')
+if ($IdentityFile) { $sshOptions += @('-i', (Resolve-Path -LiteralPath $IdentityFile).Path, '-o', 'IdentitiesOnly=yes') }
+if ($KnownHostsFile) { $sshOptions += @('-o', ('UserKnownHostsFile=' + (Resolve-Path -LiteralPath $KnownHostsFile).Path)) }
 function Invoke-Checked {
     param([string]$Program, [string[]]$Arguments)
     # Remote commands need no input. Detach from IDE console stdin so SSH can exit.
@@ -22,6 +26,10 @@ function Invoke-Checked {
     if ($LASTEXITCODE -ne 0) { throw "$Program failed (exit $LASTEXITCODE). Deployment stopped." }
 }
 if ($Migrate -and $Target -eq 'Client') { throw '-Migrate requires Api or All.' }
+if ($Target -ne 'Api' -and -not $BuildOnly -and
+    -not (Test-Path -LiteralPath (Join-Path $clientRoot 'public/downloads/zphiro-workshop-windows-x64.exe') -PathType Leaf)) {
+    throw 'Stage the production Windows installer in client/public/downloads before publishing the website.'
+}
 $requiredTools = @('tar.exe','ssh.exe','scp.exe')
 if ($Target -ne 'Client') { $requiredTools += 'dotnet' }
 if ($Target -ne 'Api') { $requiredTools += @('npm.cmd','robocopy.exe') }
@@ -52,7 +60,7 @@ try {
         $saved = @{}
         foreach ($name in $names) { $saved[$name] = [Environment]::GetEnvironmentVariable($name,'Process') }
         $clientBuild = Join-Path $output 'client-source'
-        & robocopy.exe $clientRoot $clientBuild /E /XD node_modules dist .git .idea /XF '.env*' /NFL /NDL /NJH /NJS /NP | Out-Null
+        & robocopy.exe $clientRoot $clientBuild /E /XD node_modules dist dist-ssr .git .idea .vite .expo target /XF '.env*' /NFL /NDL /NJH /NJS /NP | Out-Null
         if ($LASTEXITCODE -ge 8) { throw 'Unable to stage the client sources.' }
         Push-Location $clientBuild
         try {
@@ -77,7 +85,7 @@ try {
     Write-Host 'Activating release and checking API startup...'
     Invoke-Checked ssh.exe ($sshOptions + @($remote,"sed -i 's/\r$//' /opt/devhub/releases/$release/publish-remote.sh && bash /opt/devhub/releases/$release/publish-remote.sh $release"))
     Write-Host 'Checking public HTTPS endpoint...'
-    $response = Invoke-WebRequest 'https://157.230.58.33/login' -UseBasicParsing -TimeoutSec 30
+    $response = Invoke-WebRequest 'https://zphiro.com/login' -UseBasicParsing -TimeoutSec 30
     if ($response.StatusCode -ne 200) { throw 'Public HTTPS check failed.' }
-    Write-Host 'Published successfully: https://157.230.58.33'
+    Write-Host 'Published successfully: https://zphiro.com'
 } finally { Pop-Location }

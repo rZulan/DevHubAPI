@@ -81,5 +81,5 @@ if [[ -d "$stage/client-next" ]]; then
     client_changed=1
     mv "$stage/client-next" /var/www/devhub
 fi
-curl --fail --silent --output /dev/null https://157.230.58.33/login
+curl --fail --silent --output /dev/null https://zphiro.com/login
 echo "Release $release deployed. Previous files retained in $stage."

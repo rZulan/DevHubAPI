@@ -2,6 +2,7 @@ using DevHub.Api.Realtime;
 using System.ComponentModel.DataAnnotations;
 using DevHub.Application.Projects;
 using DevHub.Application.GitHub;
+using DevHub.Domain.Common;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -44,6 +45,25 @@ public sealed class ProjectsController(ISender sender, WorkshopRealtime realtime
         var result = await sender.Send(
             new ListProjectsQuery(organizationId, userId),
             cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
+    [HttpGet("cards")]
+    public async Task<IActionResult> ListCards(Guid organizationId, CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await sender.Send(new ListProjectCardsQuery(organizationId, userId), cancellationToken);
+        return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
+    }
+
+    [HttpPut("{projectId:guid}/card-appearance")]
+    [RequestSizeLimit(2 * AvatarImage.MaxLength + 2_000)]
+    public async Task<IActionResult> SetCardAppearance(Guid organizationId, Guid projectId,
+        [FromBody] ProjectCardAppearance appearance, CancellationToken cancellationToken)
+    {
+        if (!TryGetAuthenticatedUserId(out var userId)) return InvalidAuthenticatedUser();
+        var result = await sender.Send(new SetProjectCardAppearanceCommand(organizationId, projectId, userId, appearance), cancellationToken);
+        if (result.IsSuccess) await realtime.Changed(organizationId);
         return result.IsSuccess ? Ok(result.Value) : Failure(result.Error!);
     }
 

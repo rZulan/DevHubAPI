@@ -1,3 +1,4 @@
+using DevHub.Domain.Common;
 using DevHub.Domain.Projects;
 using DevHub.Domain.Users;
 using Microsoft.EntityFrameworkCore;
@@ -28,6 +29,11 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
         builder.Property(project => project.StartDate).HasColumnType("date");
         builder.Property(project => project.TargetDate).HasColumnType("date");
         builder.Property(project => project.TodoCalendarEnabled).HasDefaultValue(true);
+        builder.Property(project => project.CardIcon).HasMaxLength(24);
+        builder.Property(project => project.CardTone).HasMaxLength(24);
+        builder.Property(project => project.CardCoverImage).HasMaxLength(AvatarImage.MaxLength);
+        builder.Property(project => project.CardCoverFit).HasMaxLength(8);
+        builder.Property(project => project.CardIconImage).HasMaxLength(AvatarImage.MaxLength);
         builder.Property(project => project.CreatedAtUtc).IsRequired();
         builder.Property(project => project.UpdatedAtUtc);
 

@@ -81,9 +81,23 @@ public sealed class Project : BaseEntity
     public DateOnly? StartDate { get; private set; }
     public DateOnly? TargetDate { get; private set; }
     public bool TodoCalendarEnabled { get; private set; } = true;
+    public string? CardIcon { get; private set; }
+    public string? CardTone { get; private set; }
+    public string? CardCoverImage { get; private set; }
+    public string? CardCoverFit { get; private set; }
+    public string? CardIconImage { get; private set; }
     public Organization Organization { get; private set; } = null!;
     public Team Team { get; private set; } = null!;
     public User Lead { get; private set; } = null!;
+
+    public void SetCardAppearance(string? icon, string? tone, string? coverImage, string? iconImage, string? coverFit)
+    {
+        CardIcon = icon;
+        CardTone = tone;
+        CardCoverImage = coverImage;
+        CardCoverFit = coverFit;
+        CardIconImage = iconImage;
+    }
 
     public static Project Create(
         Guid organizationId,

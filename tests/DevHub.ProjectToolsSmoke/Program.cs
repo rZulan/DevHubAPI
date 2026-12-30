@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using DevHub.Application;
 using DevHub.Application.Common;
 using DevHub.Application.ProjectTools;
 using DevHub.Infrastructure;
@@ -23,14 +24,22 @@ if (args.Contains("--schema-only")) return;
 var configuration = new ConfigurationBuilder().SetBasePath(Path.GetFullPath("src/DevHub.Api"))
     .AddJsonFile("appsettings.json").AddJsonFile("appsettings.Development.json", optional: true)
     .AddUserSecrets(Assembly.Load("DevHub.Api"), optional: true).AddEnvironmentVariables().Build();
-await using var isolatedDatabase = args.Contains("--isolated") ? new IsolatedSmokeDatabase(configuration) : null;
+var projectCardsOnly = args.Contains("--project-cards-only");
+await using var isolatedDatabase = args.Contains("--isolated") || projectCardsOnly ? new IsolatedSmokeDatabase(configuration) : null;
 var services = new ServiceCollection(); services.AddLogging(); services.AddInfrastructure(configuration);
+if (projectCardsOnly) services.AddApplication();
 await using var provider = services.BuildServiceProvider();
 await using var scope = provider.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 var service = scope.ServiceProvider.GetRequiredService<IProjectToolsService>();
 if (isolatedDatabase is not null)
 {
+    if (projectCardsOnly)
+    {
+        await isolatedDatabase.Seed(db, migrate: true);
+        await ProjectCardChecks.Run(scope.ServiceProvider, db);
+        return;
+    }
     await isolatedDatabase.Seed(db, ProjectDocumentMigrationChecks.LegacyMigration, ProjectDocumentMigrationChecks.Run);
     var builtInsOnly = args.Contains("--built-ins-only");
     if (!builtInsOnly) await ProjectDocumentPersistenceChecks.Run(provider);
