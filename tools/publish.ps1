@@ -38,7 +38,7 @@ foreach ($tool in $requiredTools) {
 }
 if (-not $BuildOnly) {
     Write-Host 'Checking SSH access to the Droplet...'
-    Invoke-Checked ssh.exe ($sshOptions + @($remote, 'test -r /etc/devhub/appsettings.Production.json && systemctl is-active nginx'))
+    Invoke-Checked ssh.exe ($sshOptions + @($remote, 'test -r /etc/zphiro/appsettings.Production.json && systemctl is-active nginx zphiro'))
 }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
 Push-Location $apiRoot
@@ -53,6 +53,8 @@ try {
         if ($Migrate) {
             Invoke-Checked dotnet @('tool','restore')
             Invoke-Checked dotnet @('ef','migrations','bundle','--project','src/DevHub.Infrastructure','--startup-project','src/DevHub.Api','--configuration','Release','-r','linux-x64','--self-contained','-o',"$output/efbundle",'--force')
+            Invoke-Checked dotnet @('publish','tools/DatabaseBackup/DatabaseBackup.csproj','-c','Release','-r','linux-x64','--self-contained','true','-o',"$output/database-backup")
+            Invoke-Checked tar.exe @('-czf',"$output/database-backup.tar.gz",'-C',"$output/database-backup",'.')
         }
     }
     if ($Target -ne 'Api') {
@@ -77,13 +79,13 @@ try {
     }
     if ($BuildOnly) { Write-Host "Build verified: $output"; return }
     Write-Host "Preparing release $release on the Droplet..."
-    Invoke-Checked ssh.exe ($sshOptions + @($remote,"mkdir -p /opt/devhub/releases/$release"))
-    $files = @(Get-ChildItem $output -File | Where-Object { $_.Name -in @('api.tar.gz','client.tar.gz','efbundle') } | ForEach-Object FullName)
+    Invoke-Checked ssh.exe ($sshOptions + @($remote,"install -d -o root -g zphiro -m 0750 /opt/zphiro/releases/$release"))
+    $files = @(Get-ChildItem $output -File | Where-Object { $_.Name -in @('api.tar.gz','client.tar.gz','efbundle','database-backup.tar.gz') } | ForEach-Object FullName)
     $files += Join-Path $PSScriptRoot 'publish-remote.sh'
     Write-Host 'Uploading release files (API upload can take a few minutes)...'
-    Invoke-Checked scp.exe ($sshOptions + $files + @("${remote}:/opt/devhub/releases/$release/"))
+    Invoke-Checked scp.exe ($sshOptions + $files + @("${remote}:/opt/zphiro/releases/$release/"))
     Write-Host 'Activating release and checking API startup...'
-    Invoke-Checked ssh.exe ($sshOptions + @($remote,"sed -i 's/\r$//' /opt/devhub/releases/$release/publish-remote.sh && bash /opt/devhub/releases/$release/publish-remote.sh $release"))
+    Invoke-Checked ssh.exe ($sshOptions + @($remote,"sed -i 's/\r$//' /opt/zphiro/releases/$release/publish-remote.sh && bash /opt/zphiro/releases/$release/publish-remote.sh $release"))
     Write-Host 'Checking public HTTPS endpoint...'
     $response = Invoke-WebRequest 'https://zphiro.com/login' -UseBasicParsing -TimeoutSec 30
     if ($response.StatusCode -ne 200) { throw 'Public HTTPS check failed.' }

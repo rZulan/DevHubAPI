@@ -4,7 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.SqlServer.Dac;
 
 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Run on the existing Linux deployment host.");
-const string keyPath = "/etc/devhub/backup-aes.key";
+const string keyPath = "/etc/zphiro/backup-aes.key";
 const UnixFileMode privateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 try
 {
@@ -33,11 +33,11 @@ try
     }
     if (args.Length != 1 || !System.Text.RegularExpressions.Regex.IsMatch(args[0], "^[0-9]{14}-[a-f0-9]{8}$"))
         throw new ArgumentException("Provide the deployment release ID.");
-    var directory = Path.Combine("/var/backups/devhub", args[0]);
+    var directory = Path.Combine("/var/backups/zphiro", args[0]);
     Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
     var bacpac = Path.Combine(directory, "before-migration.bacpac");
     if (File.Exists(bacpac) || File.Exists(bacpac + ".aesgcm")) throw new InvalidOperationException("Backup already exists.");
-    using var settings = JsonDocument.Parse(await File.ReadAllTextAsync("/etc/devhub/appsettings.Production.json"));
+    using var settings = JsonDocument.Parse(await File.ReadAllTextAsync("/etc/zphiro/appsettings.Production.json"));
     var connection = new SqlConnectionStringBuilder(settings.RootElement.GetProperty("ConnectionStrings").GetProperty("DefaultConnection").GetString()) {ConnectTimeout = 90};
     var services = new DacServices(connection.ConnectionString);
     Console.WriteLine("Exporting a consistent pre-migration database backup while the API is stopped.");

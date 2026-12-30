@@ -3,53 +3,70 @@ set -euo pipefail
 umask 0077
 release=${1:?Release ID required}
 [[ "$release" =~ ^[0-9]{14}-[a-f0-9]{8}$ ]] || exit 2
-exec 9>/run/lock/devhub-publish.lock
+exec 9>/run/lock/zphiro-publish.lock
 flock -n 9 || { echo 'Another deployment is running.'; exit 1; }
-stage="/opt/devhub/releases/$release"
+stage="/opt/zphiro/releases/$release"
+api_link=/opt/zphiro/current
+client_link=/var/www/zphiro/current
+client_next="/var/www/zphiro/releases/$release"
+settings=/etc/zphiro/appsettings.Production.json
 test -d "$stage"
-test -r /etc/devhub/appsettings.Production.json
+test -r "$settings"
+test -L "$api_link"
+test -L "$client_link"
+api_previous=$(readlink -f "$api_link")
+client_previous=$(readlink -f "$client_link")
+test -d "$api_previous/api"
+test -s "$client_previous/index.html"
 api_changed=0
 client_changed=0
 stopped=0
-trap 'if (( stopped )); then systemctl start devhub; fi' EXIT
+trap 'if (( stopped )); then systemctl start zphiro; fi' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
+switch_release() {
+    local link=$1 destination=$2
+    ln -s "$destination" "$link.$release"
+    mv -Tf "$link.$release" "$link"
+}
 rollback() {
     status=$?
     trap - ERR
     set +e
     if (( client_changed )); then
-        mv /var/www/devhub "$stage/client-failed"
-        mv "$stage/client-previous" /var/www/devhub
+        switch_release "$client_link" "$client_previous"
     fi
     if (( api_changed )); then
-        systemctl stop devhub
-        mv /opt/devhub/api "$stage/api-failed"
-        mv "$stage/api-previous" /opt/devhub/api
+        systemctl stop zphiro
+        stopped=1
+        switch_release "$api_link" "$api_previous"
     fi
-    if (( stopped )); then systemctl start devhub; fi
-    echo 'Deployment failed; previous application files restored. Database migrations are NOT automatically reversed.'
+    echo 'Deployment failed. Previous release links restored. Applied database migrations may need separate review.'
     exit "$status"
 }
 trap rollback ERR
 if [[ -f "$stage/api.tar.gz" ]]; then
-    mkdir "$stage/api-next"
-    tar -xzf "$stage/api.tar.gz" -C "$stage/api-next"
-    test -f "$stage/api-next/DevHub.Api"
-    ln -s /etc/devhub/appsettings.Production.json "$stage/api-next/appsettings.Production.json"
-    chown -R root:devhub "$stage/api-next"
-    find "$stage/api-next" -type d -exec chmod 750 {} +
-    find "$stage/api-next" -type f -exec chmod 640 {} +
-    chmod 750 "$stage/api-next/DevHub.Api"
+    mkdir "$stage/api"
+    tar -xzf "$stage/api.tar.gz" -C "$stage/api"
+    test -f "$stage/api/DevHub.Api"
+    ln -s "$settings" "$stage/api/appsettings.Production.json"
+    chown -R root:zphiro "$stage/api"
+    find "$stage/api" -type d -exec chmod 750 {} +
+    find "$stage/api" -type f -exec chmod 640 {} +
+    chmod 750 "$stage/api/DevHub.Api"
+    runuser -u zphiro -- test -x "$stage/api/DevHub.Api"
+    runuser -u zphiro -- test -r "$stage/api/appsettings.Production.json"
 fi
 if [[ -f "$stage/client.tar.gz" ]]; then
-    mkdir "$stage/client-next"
-    tar -xzf "$stage/client.tar.gz" -C "$stage/client-next"
-    test -s "$stage/client-next/index.html"
-    chmod -R a+rX "$stage/client-next"
+    mkdir "$client_next"
+    tar -xzf "$stage/client.tar.gz" -C "$client_next"
+    test -s "$client_next/index.html"
+    test -s "$client_next/downloads/zphiro-workshop-windows-x64.exe"
+    chmod -R a+rX "$client_next"
 fi
-if [[ -d "$stage/api-next" ]]; then
-    systemctl stop devhub
+if [[ -d "$stage/api" ]]; then
+    if [[ -f "$stage/efbundle" ]]; then test -s "$stage/database-backup.tar.gz"; fi
+    systemctl stop zphiro
     stopped=1
     if [[ -f "$stage/database-backup.tar.gz" ]]; then
         mkdir "$stage/database-backup"
@@ -59,15 +76,12 @@ if [[ -d "$stage/api-next" ]]; then
     fi
     if [[ -f "$stage/efbundle" ]]; then
         chmod 700 "$stage/efbundle"
-        (cd "$stage/api-next"; ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production "$stage/efbundle")
+        (cd "$stage/api"; ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production "$stage/efbundle")
     fi
-    mv /opt/devhub/api "$stage/api-previous"
-    # Record the move before activation so the error handler can restore it.
+    switch_release "$api_link" "$stage"
     api_changed=1
-    mv "$stage/api-next" /opt/devhub/api
-    runuser -u devhub -- test -x /opt/devhub/api/DevHub.Api
-    runuser -u devhub -- test -r /opt/devhub/api/appsettings.Production.json
-    systemctl start devhub
+    systemctl start zphiro
+    stopped=0
     healthy=0
     for attempt in {1..30}; do
         code=$(curl -s -o /dev/null -w '%{http_code}' -H 'X-Forwarded-Proto: https' http://127.0.0.1:5000/api/users/me || true)
@@ -76,10 +90,10 @@ if [[ -d "$stage/api-next" ]]; then
     done
     test "$healthy" = 1
 fi
-if [[ -d "$stage/client-next" ]]; then
-    mv /var/www/devhub "$stage/client-previous"
+if [[ -d "$client_next" ]]; then
+    switch_release "$client_link" "$client_next"
     client_changed=1
-    mv "$stage/client-next" /var/www/devhub
+    curl --fail --silent --head --output /dev/null https://zphiro.com/downloads/zphiro-workshop-windows-x64.exe
 fi
 curl --fail --silent --output /dev/null https://zphiro.com/login
 echo "Release $release deployed. Previous files retained in $stage."
