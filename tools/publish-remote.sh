@@ -21,7 +21,8 @@ test -s "$client_previous/index.html"
 api_changed=0
 client_changed=0
 stopped=0
-trap 'if (( stopped )); then systemctl start zphiro; fi' EXIT
+database_stopped=0
+trap 'if (( database_stopped )); then systemctl start mssql-server; fi; if (( stopped )); then systemctl start zphiro; fi' EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 switch_release() {
@@ -65,16 +66,28 @@ if [[ -f "$stage/client.tar.gz" ]]; then
     chmod -R a+rX "$client_next"
 fi
 if [[ -d "$stage/api" ]]; then
-    if [[ -f "$stage/efbundle" ]]; then test -s "$stage/database-backup.tar.gz"; fi
-    systemctl stop zphiro
-    stopped=1
-    if [[ -f "$stage/database-backup.tar.gz" ]]; then
+    if [[ -f "$stage/efbundle" ]]; then
+        test -s "$stage/database-backup.tar.gz"
         mkdir "$stage/database-backup"
         tar -xzf "$stage/database-backup.tar.gz" -C "$stage/database-backup"
         chmod 700 "$stage/database-backup/DatabaseBackup"
-        "$stage/database-backup/DatabaseBackup" "$release"
+        "$stage/database-backup/DatabaseBackup" check-source
     fi
+    systemctl stop zphiro
+    stopped=1
     if [[ -f "$stage/efbundle" ]]; then
+        backup_directory="/var/backups/zphiro/$release"
+        install -d -m 0700 "$backup_directory"
+        backup_archive="$backup_directory/before-migration.tar.gz"
+        test ! -e "$backup_archive"
+        test ! -e "$backup_archive.aesgcm"
+        systemctl stop mssql-server
+        database_stopped=1
+        tar -czf "$backup_archive" -C /var/opt/mssql/data Zphiro.mdf Zphiro_log.ldf
+        systemctl start mssql-server
+        database_stopped=0
+        gzip -t "$backup_archive"
+        "$stage/database-backup/DatabaseBackup" "$release"
         chmod 700 "$stage/efbundle"
         (cd "$stage/api"; ASPNETCORE_ENVIRONMENT=Production DOTNET_ENVIRONMENT=Production "$stage/efbundle")
     fi

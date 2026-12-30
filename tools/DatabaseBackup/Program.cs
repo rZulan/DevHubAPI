@@ -1,13 +1,19 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
-using Microsoft.SqlServer.Dac;
 
 if (!OperatingSystem.IsLinux()) throw new PlatformNotSupportedException("Run on the existing Linux deployment host.");
 const string keyPath = "/etc/zphiro/backup-aes.key";
 const UnixFileMode privateFile = UnixFileMode.UserRead | UnixFileMode.UserWrite;
 try
 {
+    if (args is ["check-source"])
+    {
+        await CheckSource();
+        Console.WriteLine("Confirmed the local SQL Server contains only Zphiro and uses the expected data and log files.");
+        return 0;
+    }
+
     if (!File.Exists(keyPath))
     {
         using var stream = new FileStream(keyPath, FileMode.CreateNew, FileAccess.Write, FileShare.None,
@@ -35,22 +41,16 @@ try
         throw new ArgumentException("Provide the deployment release ID.");
     var directory = Path.Combine("/var/backups/zphiro", args[0]);
     Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-    var bacpac = Path.Combine(directory, "before-migration.bacpac");
-    if (File.Exists(bacpac) || File.Exists(bacpac + ".aesgcm")) throw new InvalidOperationException("Backup already exists.");
-    using var settings = JsonDocument.Parse(await File.ReadAllTextAsync("/etc/zphiro/appsettings.Production.json"));
-    var connection = new SqlConnectionStringBuilder(settings.RootElement.GetProperty("ConnectionStrings").GetProperty("DefaultConnection").GetString()) {ConnectTimeout = 90};
-    var services = new DacServices(connection.ConnectionString);
-    Console.WriteLine("Exporting a consistent pre-migration database backup while the API is stopped.");
-    services.ExportBacpac(bacpac, connection.InitialCatalog, new DacExportOptions {CommandTimeout = 120}, null, null);
-    File.SetUnixFileMode(bacpac, privateFile);
-    using (var verified = BacPackage.Load(bacpac)) {}
-    if (new FileInfo(bacpac).Length > 256 * 1024 * 1024) throw new InvalidOperationException("Backup exceeds the configured encryption memory budget.");
-    var contents = await File.ReadAllBytesAsync(bacpac);
+    var backup = Path.Combine(directory, "before-migration.tar.gz");
+    var encrypted = backup + ".aesgcm";
+    if (!File.Exists(backup) || File.Exists(encrypted)) throw new InvalidOperationException("Expected a new cold backup archive.");
+    File.SetUnixFileMode(backup, privateFile);
+    if (new FileInfo(backup).Length > 256 * 1024 * 1024) throw new InvalidOperationException("Backup exceeds the configured encryption memory budget.");
+    var contents = await File.ReadAllBytesAsync(backup);
     var nonce = RandomNumberGenerator.GetBytes(12);
     var tag = new byte[16];
     var ciphertext = new byte[contents.Length];
     using (var cipher = new AesGcm(key, 16)) cipher.Encrypt(nonce, contents, ciphertext, tag);
-    var encrypted = bacpac + ".aesgcm";
     using (var stream = new FileStream(encrypted, FileMode.CreateNew, FileAccess.Write, FileShare.None))
     {
         File.SetUnixFileMode(encrypted, privateFile);
@@ -62,13 +62,43 @@ try
     using (var cipher = new AesGcm(key, 16)) cipher.Decrypt(saved.AsSpan(0, 12), saved.AsSpan(28), saved.AsSpan(12, 16), recovered);
     if (!CryptographicOperations.FixedTimeEquals(SHA256.HashData(contents), SHA256.HashData(recovered)))
         throw new CryptographicException("Backup verification failed.");
-    File.Delete(bacpac);
+    File.Delete(backup);
     Console.WriteLine($"Verified encrypted database backup: {encrypted}");
     return 0;
 }
 catch (Exception error)
 {
     // Do not print connection/provider exception text, which may contain sensitive metadata.
-    Console.Error.WriteLine($"Database backup failed ({error.GetType().Name}); deployment must remain on the previous version.");
+    var reason = error is SqlException sqlError ? $"SQL error {sqlError.Number}" : error.GetType().Name;
+    Console.Error.WriteLine($"Database backup failed ({reason}); deployment must remain on the previous version.");
     return 1;
+}
+
+static async Task CheckSource()
+{
+    using var settings = JsonDocument.Parse(await File.ReadAllTextAsync("/etc/zphiro/appsettings.Production.json"));
+    var connection = new SqlConnectionStringBuilder(settings.RootElement.GetProperty("ConnectionStrings").GetProperty("DefaultConnection").GetString())
+        {ConnectTimeout = 5};
+    await using var database = new SqlConnection(connection.ConnectionString);
+    await database.OpenAsync();
+    await using var command = database.CreateCommand();
+    command.CommandText = """
+        SELECT CONVERT(nvarchar(128), SERVERPROPERTY('MachineName')), DB_NAME(), HAS_PERMS_BY_NAME(NULL, NULL, 'VIEW ANY DATABASE');
+        SELECT name FROM sys.databases WHERE database_id > 4;
+        SELECT physical_name FROM sys.database_files;
+        """;
+    await using var reader = await command.ExecuteReaderAsync();
+    if (!await reader.ReadAsync() || !string.Equals(reader.GetString(0), Environment.MachineName, StringComparison.OrdinalIgnoreCase) ||
+        !string.Equals(reader.GetString(1), "Zphiro", StringComparison.OrdinalIgnoreCase) || reader.IsDBNull(2) || reader.GetInt32(2) != 1)
+        throw new InvalidOperationException("Could not verify the dedicated local SQL Server.");
+
+    await reader.NextResultAsync();
+    if (!await reader.ReadAsync() || !string.Equals(reader.GetString(0), "Zphiro", StringComparison.OrdinalIgnoreCase) || await reader.ReadAsync())
+        throw new InvalidOperationException("The SQL Server is not dedicated to Zphiro.");
+
+    await reader.NextResultAsync();
+    var files = new HashSet<string>(StringComparer.Ordinal);
+    while (await reader.ReadAsync()) files.Add(reader.GetString(0));
+    if (!files.SetEquals(["/var/opt/mssql/data/Zphiro.mdf", "/var/opt/mssql/data/Zphiro_log.ldf"]))
+        throw new InvalidOperationException("The database files did not match the production backup paths.");
 }
