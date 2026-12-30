@@ -25,7 +25,7 @@ public sealed class Todo : BaseEntity
         TodoSchedule.Validate(startDate, targetDate);
         StartDate = startDate; TargetDate = targetDate; MarkUpdated(now);
     }
-    public const string DefaultColumnsJson = "[{\"Id\":\"pending\",\"Name\":\"Pending\"},{\"Id\":\"progress\",\"Name\":\"In progress\"},{\"Id\":\"done\",\"Name\":\"Done\"}]";
+    public const string DefaultColumnsJson = "[{\"Id\":\"pending\",\"Name\":\"Pending\"},{\"Id\":\"progress\",\"Name\":\"In-Progress\"},{\"Id\":\"review\",\"Name\":\"In-Review\"},{\"Id\":\"done\",\"Name\":\"Completed\"}]";
     public string ColumnsJson { get; private set; } = DefaultColumnsJson;
     public int BoardRevision { get; private set; }
     public IReadOnlyList<TodoColumn> Columns => JsonSerializer.Deserialize<TodoColumn[]>(ColumnsJson)!;

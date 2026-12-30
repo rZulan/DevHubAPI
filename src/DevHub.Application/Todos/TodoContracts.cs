@@ -20,12 +20,19 @@ public sealed record DeleteTodoTaskRequest(int BoardRevision);
 public sealed record MoveTodoInQueueRequest([Required] string Section, Guid? BeforeId, int Revision);
 public sealed record TodoQueueOrder(IReadOnlyList<Guid> QueuedIds, IReadOnlyList<Guid> FinishedIds);
 public sealed record TodoQueueResponse(int Revision, TodoQueueOrder Order);
+public sealed record TodoAttachmentScope(Guid OrganizationId, Guid ProjectId, Guid TodoId, Guid TaskId, Guid UserId);
+public sealed record TodoAttachmentResponse(Guid Id, string FileName, string ContentType, int Size);
+public sealed record TodoAttachmentDownload(string FileName, byte[] Content);
 public sealed record TodoTaskResponse(Guid Id, Guid TodoId, Guid ProjectId, string Title, string Description, string Status, Guid? AssigneeId, IReadOnlyList<Guid> AssigneeIds, DateOnly? TargetDate = null, DateOnly? StartDate = null, DateTimeOffset? FinishedAtUtc = null);
 public sealed record TodoResponse(Guid Id, Guid ProjectId, string Name, string Description, DateOnly? TargetDate,
     DateTimeOffset CreatedAtUtc, IReadOnlyList<TodoTaskResponse> Tasks, IReadOnlyList<TodoColumn> Columns, int BoardRevision, DateOnly? StartDate = null, DateTimeOffset? FinishedAtUtc = null);
 
 public interface ITodoService
 {
+    Task<Result<IReadOnlyList<TodoAttachmentResponse>>> ListAttachments(TodoAttachmentScope scope, CancellationToken ct);
+    Task<Result<TodoAttachmentResponse>> UploadAttachment(TodoAttachmentScope scope, Guid attachmentId, string fileName, byte[] content, CancellationToken ct);
+    Task<Result<TodoAttachmentDownload>> DownloadAttachment(TodoAttachmentScope scope, Guid attachmentId, CancellationToken ct);
+    Task<Result<bool>> RemoveAttachment(TodoAttachmentScope scope, Guid attachmentId, CancellationToken ct);
     Task<Result<TodoQueueResponse>> GetQueue(Guid organizationId, Guid projectId, Guid userId, CancellationToken ct);
     Task<Result<TodoQueueResponse>> MoveInQueue(Guid organizationId, Guid projectId, Guid todoId, Guid userId, MoveTodoInQueueRequest request, CancellationToken ct);
     Task<Result<TodoResponse>> UpdateDates(Guid organizationId, Guid projectId, Guid todoId, Guid userId, UpdateTodoDatesRequest request, CancellationToken ct);

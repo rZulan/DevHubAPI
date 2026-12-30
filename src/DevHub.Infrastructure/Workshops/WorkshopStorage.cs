@@ -1,5 +1,6 @@
 using DevHub.Application.Common;
 using DevHub.Application.Workshops;
+using DevHub.Domain.Todos;
 using DevHub.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +13,12 @@ internal sealed class WorkshopStorage(ApplicationDbContext db, WorkshopLimits li
         var used = await db.BugReportAttachments.Where(file => db.BugReports.Any(report => report.Id == file.BugReportId
             && db.Projects.Any(project => project.Id == report.ProjectId && project.OrganizationId == organizationId)))
             .SumAsync(file => (long?)file.Size, ct) ?? 0;
+        used += await (from file in db.Set<TodoTaskAttachment>()
+                       join task in db.Set<TodoTask>() on file.TaskId equals task.Id
+                       join board in db.Set<Todo>() on task.TodoId equals board.Id
+                       join project in db.Projects on board.ProjectId equals project.Id
+                       where project.OrganizationId == organizationId
+                       select (long?)file.Size).SumAsync(ct) ?? 0;
         return new(used, limits.AttachmentBytesPerWorkshop, used >= limits.AttachmentBytesPerWorkshop * .8, used >= limits.AttachmentBytesPerWorkshop);
     }
 
@@ -28,6 +35,7 @@ internal sealed class WorkshopStorage(ApplicationDbContext db, WorkshopLimits li
         if (incoming == 0) return null;
         var usage = await Get(organizationId, ct);
         var total = await db.BugReportAttachments.SumAsync(file => (long?)file.Size, ct) ?? 0;
+        total += await db.Set<TodoTaskAttachment>().SumAsync(file => (long?)file.Size, ct) ?? 0;
         return incoming > limits.AttachmentBytesPerWorkshop - usage.UsedBytes || incoming > limits.AttachmentBytesTotal - total
             ? new("Workshop.StorageCapacity", "Attachment storage is full. Your report and selected files are preserved. Ask a workshop administrator to free storage or raise its quota.", ErrorType.Conflict)
             : null;

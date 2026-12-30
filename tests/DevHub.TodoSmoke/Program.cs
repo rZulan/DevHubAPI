@@ -28,7 +28,40 @@ await using var provider = services.BuildServiceProvider();
 await using var scope = provider.CreateAsyncScope();
 var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
 var service = scope.ServiceProvider.GetRequiredService<ITodoService>();
-if (isolatedDatabase is not null) await isolatedDatabase.Seed(db, "20261027161918_AddProjectCalendar", async (context, _) => await context.Database.MigrateAsync());
+if (isolatedDatabase is not null) await isolatedDatabase.Seed(db, "20261027161918_AddProjectCalendar", async (context, projectId) =>
+{
+    var legacyId = Guid.NewGuid();
+    await context.Database.ExecuteSqlAsync($"""
+        INSERT INTO dbo.Todos (Id, ProjectId, Name, Description, CreatedAtUtc)
+        VALUES ({legacyId}, {projectId}, N'Legacy board', N'', SYSUTCDATETIME())
+        """);
+    await context.Database.MigrateAsync();
+    var project = await context.Projects.AsNoTracking().SingleAsync(p => p.Id == projectId);
+    var owner = await context.Organizations.Where(o => o.Id == project.OrganizationId).Select(o => o.OwnerUserId).SingleAsync();
+    var org = project.OrganizationId;
+    var ct = CancellationToken.None;
+    var legacy = Require(await service.Get(org, projectId, legacyId, owner, ct));
+    Check(legacy.Columns.SequenceEqual(new TodoColumn[] {new("pending", "Pending"), new("progress", "In progress"), new("done", "Done")}),
+        "The migration leaves saved legacy columns intact");
+
+    var task = Require(await service.AddTask(org, projectId, legacyId, owner, new("Attachment smoke", null, "pending"), ct));
+    var taskScope = new TodoAttachmentScope(org, projectId, legacyId, task.Id, owner);
+    var attachmentId = Guid.NewGuid();
+    var content = "first line\nsecond line"u8.ToArray();
+    var savedFile = Require(await service.UploadAttachment(taskScope, attachmentId, "preview.txt", content, ct));
+    Check(savedFile.ContentType == "text/plain" && savedFile.Size == content.Length, "Task attachments retain validated file metadata");
+    Require(await service.UploadAttachment(taskScope, attachmentId, "preview.txt", content, ct));
+    Check(Require(await service.ListAttachments(taskScope, ct)).Count == 1, "Retrying a task attachment does not duplicate it");
+    Check(Require(await service.DownloadAttachment(taskScope, attachmentId, ct)).Content.SequenceEqual(content), "Task attachment bytes survive a read");
+    Check(!(await service.DownloadAttachment(taskScope with {TodoId = Guid.NewGuid()}, attachmentId, ct)).IsSuccess, "Attachment access respects the board scope");
+    Check(!(await service.ListAttachments(taskScope with {UserId = Guid.NewGuid()}, ct)).IsSuccess, "Attachment lists require project access");
+    Check(!(await service.UploadAttachment(taskScope, Guid.NewGuid(), "wrong.png", content, ct)).IsSuccess, "Attachment type must match its content");
+    var storage = scope.ServiceProvider.GetRequiredService<DevHub.Application.Workshops.IWorkshopStorage>();
+    Check((await storage.Get(org, ct)).UsedBytes == content.Length, "Task attachments count toward Workshop storage");
+    var board = Require(await service.Get(org, projectId, legacyId, owner, ct));
+    Require(await service.DeleteTask(org, projectId, legacyId, task.Id, owner, new(board.BoardRevision), ct));
+    Check((await storage.Get(org, ct)).UsedBytes == 0, "Deleting the task frees its attachment storage");
+});
 await using var transaction = await db.Database.BeginTransactionAsync();
 try
 {
@@ -132,7 +165,7 @@ try
     db.ChangeTracker.Clear();
     Check(Require(await service.Get(org, project.Id, first.Id, owner, ct)).Tasks.Single(t => t.Id == task.Id).AssigneeId is null, "Unassignment persists");
     var defaults = Require(await service.Get(org, project.Id, first.Id, owner, ct));
-    Check(defaults.Columns.Select(c => c.Id).SequenceEqual(new[] { "pending", "progress", "done" }), "Every TODO starts with three default columns");
+    Check(defaults.Columns.SequenceEqual(new TodoColumn[] { new("pending", "Pending"), new("progress", "In-Progress"), new("review", "In-Review"), new("done", "Completed") }), "New To-Do boards start with four default columns");
     var customColumns = new TodoColumn[] { new("intake", "Intake"), new("pending", "Backlog"), new("progress", "Building"), new("review", "Review"), new("done", "Shipped"), new("archive", "Archived") };
     var customized = Require(await service.ConfigureColumns(org, project.Id, first.Id, owner, new(customColumns, defaults.BoardRevision), ct));
     Check(!(await service.ConfigureColumns(org, project.Id, first.Id, owner, new(customColumns, defaults.BoardRevision), ct)).IsSuccess, "Stale column edit rejected");
@@ -153,7 +186,7 @@ try
     Check(persisted.Columns.SequenceEqual(customColumns), "All six custom columns persist in order after reload");
     Check(persisted.Tasks.Single(t => t.Id == task.Id).AssigneeIds.SequenceEqual(new[] { owner }), "Repeated add is idempotent and persists");
     var unchanged = Require(await service.Get(org, project.Id, second.Id, owner, ct));
-    Check(unchanged.Columns.Select(c => c.Name).SequenceEqual(new[] { "Pending", "In progress", "Done" }), "Customizing one TODO leaves the other unchanged");
+    Check(unchanged.Columns.SequenceEqual(second.Columns), "Customizing one TODO leaves the other unchanged");
     var reduced = Require(await service.ConfigureColumns(org, project.Id, first.Id, owner, new([new("pending", "Queue"), new("archive", "Finished")], persisted.BoardRevision), ct));
     Check(reduced.Tasks.Single(t => t.Id == task.Id).Status == "pending", "Tasks from removed columns move to nearest survivor, left on ties");
     Check(reduced.Tasks.Single(t => t.Id == customTask.Id).Status == "archive", "Tasks in retained columns stay put");

@@ -17,7 +17,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226160004_AddDesktopSignInCodes";
+    public override string LastMigrationId => "20261229010713_TodoTaskAttachmentsAndBoardDefaults";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1139,7 +1139,7 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .ValueGeneratedOnAdd()
                     .HasColumnType("nvarchar(max)")
-                    .HasDefaultValue("[{\"Id\":\"pending\",\"Name\":\"Pending\"},{\"Id\":\"progress\",\"Name\":\"In progress\"},{\"Id\":\"done\",\"Name\":\"Done\"}]");
+                    .HasDefaultValue("[{\"Id\":\"pending\",\"Name\":\"Pending\"},{\"Id\":\"progress\",\"Name\":\"In-Progress\"},{\"Id\":\"review\",\"Name\":\"In-Review\"},{\"Id\":\"done\",\"Name\":\"Completed\"}]");
 
                 b.Property<DateTimeOffset>("CreatedAtUtc")
                     .HasColumnType("datetimeoffset");
@@ -1243,6 +1243,38 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("UserId");
 
                 b.ToTable("TodoTaskAssignees");
+            });
+
+        modelBuilder.Entity("DevHub.Domain.Todos.TodoTaskAttachment", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uniqueidentifier");
+
+                b.Property<byte[]>("Content")
+                    .IsRequired()
+                    .HasColumnType("varbinary(max)");
+
+                b.Property<string>("ContentType")
+                    .IsRequired()
+                    .HasMaxLength(100)
+                    .HasColumnType("nvarchar(100)");
+
+                b.Property<string>("FileName")
+                    .IsRequired()
+                    .HasMaxLength(200)
+                    .HasColumnType("nvarchar(200)");
+
+                b.Property<int>("Size")
+                    .HasColumnType("int");
+
+                b.Property<Guid>("TaskId")
+                    .HasColumnType("uniqueidentifier");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TaskId");
+
+                b.ToTable("TodoTaskAttachments");
             });
 
         modelBuilder.Entity("DevHub.Domain.Users.User", b =>
@@ -1899,6 +1931,15 @@ partial class ApplicationDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("UserId")
                     .OnDelete(DeleteBehavior.NoAction)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("DevHub.Domain.Todos.TodoTaskAttachment", b =>
+            {
+                b.HasOne("DevHub.Domain.Todos.TodoTask", null)
+                    .WithMany()
+                    .HasForeignKey("TaskId")
+                    .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
             });
 

@@ -48,3 +48,17 @@ internal sealed class TodoTaskAssigneeConfiguration : IEntityTypeConfiguration<T
         builder.HasOne<DevHub.Domain.Users.User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.NoAction);
     }
 }
+
+internal sealed class TodoTaskAttachmentConfiguration : IEntityTypeConfiguration<TodoTaskAttachment>
+{
+    public void Configure(EntityTypeBuilder<TodoTaskAttachment> builder)
+    {
+        builder.ToTable("TodoTaskAttachments");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.FileName).HasMaxLength(200).IsRequired();
+        builder.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+        builder.Property(x => x.Content).HasColumnType("varbinary(max)").IsRequired();
+        builder.HasOne<TodoTask>().WithMany().HasForeignKey(x => x.TaskId).OnDelete(DeleteBehavior.Cascade);
+    }
+}

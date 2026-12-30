@@ -8,13 +8,14 @@ using DevHub.Application.Notifications;
 using DevHub.Infrastructure.Persistence;
 using DevHub.Infrastructure.Persistence.Repositories;
 using DevHub.Infrastructure.ProjectTools;
+using DevHub.Infrastructure.Workshops;
 using Microsoft.EntityFrameworkCore;
 
 namespace DevHub.Infrastructure.Todos;
 
-internal sealed class TodoService(ApplicationDbContext db, IOrganizationRepository organizations, TimeProvider clock, IWorkshopActivity activity,
+internal sealed partial class TodoService(ApplicationDbContext db, IOrganizationRepository organizations, TimeProvider clock, IWorkshopActivity activity,
     DevHub.Application.Workshops.IWorkshopUsage usage, DevHub.Application.Workshops.WorkshopLimits limits, TodoConnectionEvents events,
-    ProjectDocumentStore documents) : ITodoService
+    ProjectDocumentStore documents, WorkshopStorage storage) : ITodoService
 {
     private static readonly Error QueueChanged = new("Todos.QueueChanged", "The queue changed. Try moving the TODO again.", ErrorType.Conflict);
     private static readonly Error InvalidQueueMove = new("Todos.InvalidQueueMove", "Choose a valid queue destination.", ErrorType.Validation);

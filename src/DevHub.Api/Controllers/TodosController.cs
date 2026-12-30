@@ -9,7 +9,7 @@ namespace DevHub.Api.Controllers;
 [Authorize]
 [Tags("To-Do")]
 [Route("api/organizations/{organizationId:guid}/projects/{projectId:guid}/todos")]
-public sealed class TodosController(ITodoService todos, IHubContext<WorkshopHub> hub, WorkshopRealtime realtime) : ApiControllerBase
+public sealed partial class TodosController(ITodoService todos, IHubContext<WorkshopHub> hub, WorkshopRealtime realtime) : ApiControllerBase
 {
     private async Task Changed(Guid organizationId, Guid projectId)
     {
